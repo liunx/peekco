@@ -2,6 +2,7 @@
 # Programming Languages Parser
 from tree_sitter import Parser, Language
 import argparse
+from lxml import etree as ET
 
 
 class BaseParser:
@@ -22,14 +23,20 @@ class BaseParser:
             "type": node.type,
             "start_byte": node.start_byte,
             "end_byte": node.end_byte,
-            "text": self.source_bytes[node.start_byte:node.end_byte].decode("utf-8", errors="replace"),
+            "text": self.source_bytes[node.start_byte : node.end_byte].decode(
+                "utf-8", errors="replace"
+            ),
             "children": [self.build_ast_dict(child) for child in node.children],
         }
 
     def _walk(self, node, depth=0, detailed=False):
         indent = "  " * depth
         if detailed:
-            text = self.source_bytes[node.start_byte:node.end_byte].decode("utf-8", errors="replace").strip()[:40]
+            text = (
+                self.source_bytes[node.start_byte : node.end_byte]
+                .decode("utf-8", errors="replace")
+                .strip()[:40]
+            )
             line = f"{indent}{node.type} ({node.start_byte}-{node.end_byte}) '{text}'"
         else:
             line = f"{indent}{node.type}"
@@ -54,6 +61,37 @@ class BaseParser:
     def get_parsed_result(self):
         return self.result
 
+    def generate_xml(self):
+        """将AST转换为XML Element对象"""
+        ast_dict = self.build_ast_dict(self.root_node)
+        return self._dict_to_xml(ast_dict)
+
+    def _dict_to_xml(self, node_dict):
+        """递归将AST字典转换为XML Element"""
+        special_chars = {
+            ",": "comma",
+            ";": "semicolon",
+            "(": "lparen",
+            ")": "rparen",
+            "{": "lbrace",
+            "}": "rbrace",
+            "*": "star",
+            "->": "arrow",
+            ":": "colon",
+        }
+
+        tag = node_dict["type"]
+        element = ET.Element(special_chars.get(tag, tag))  # 使用lxml的Element
+
+        element.set("start_byte", str(node_dict["start_byte"]))
+        element.set("end_byte", str(node_dict["end_byte"]))
+
+        for child in node_dict["children"]:
+            child_element = self._dict_to_xml(child)
+            if child_element is not None:
+                element.append(child_element)
+        return element
+
 
 class CParser(BaseParser):
     def __init__(self):
@@ -61,228 +99,85 @@ class CParser(BaseParser):
 
         lang = Language(tree_sitter_c.language())
         super().__init__(lang)
-        self.result = {
-            "macros": [],
-            "globals": [],
-            "functions": [],
-            "structs": [],
-            "unions": [],
-            "enums": [],
-            "typedefs": [],
-        }
-
-    def parse_declaration(self, node):
-        var_type = ""
-        var_name = ""
-        for child in node.children:
-            if child.type in ("primitive_type", "type_identifier"):
-                var_type = child.text.decode()
-            elif child.type == "identifier":
-                var_name = child.text.decode()
-            elif child.type == "struct_specifier":
-                var_type = self.handle_struct_specifier(child)
-            elif child.type == "union_specifier":
-                var_type = self.handle_union_specifier(child)
-            elif child.type == "enum_specifier":
-                var_type = self.handle_enum_specifier(child)
-        if var_type and var_name:
-            return {"name": var_name, "type": var_type}
-        return None
-
-    def parse_type_node(self, node):
-        if node.type == "struct_specifier":
-            return self.handle_struct_specifier(node)
-        elif node.type == "union_specifier":
-            return self.handle_union_specifier(node)
-        elif node.type == "enum_specifier":
-            return self.handle_enum_specifier(node)
-        elif node.type in ("primitive_type", "type_identifier"):
-            return {"kind": "primitive", "name": node.text.decode()}
-        elif node.type == "pointer_declarator":
-            base = self.parse_type_node(node.children[0])
-            return {"kind": "pointer", "base": base}
-        elif node.type == "array_declarator":
-            base = self.parse_type_node(node.children[0])
-            size = ""
-            for c in node.children:
-                if c.type == "number_literal":
-                    size = c.text.decode()
-            return {"kind": "array", "base": base, "size": size}
-        return {"kind": "unknown", "text": node.text.decode()}
-
-    def handle_field_declaration(self, node):
-        field_info = {
-            "name": "",
-            "type": None
-        }
-        for child in node.children:
-            if child.type in ("primitive_type", "type_identifier", "struct_specifier", "union_specifier", "enum_specifier"):
-                field_info["type"] = self.parse_type_node(child)
-            elif child.type == "identifier":
-                field_info["name"] = child.text.decode()
-        if field_info["name"] and field_info["type"]:
-            return field_info
-        return None
-
-    def handle_struct_specifier(self, node):
-        struct_info = {
-            "kind": "struct",
-            "name": "",
-            "fields": []
-        }
-        for child in node.children:
-            if child.type == "type_identifier":
-                struct_info["name"] = child.text.decode()
-            elif child.type == "field_declaration_list":
-                for field in child.children:
-                    if field.type == "field_declaration":
-                        field_info = self.handle_field_declaration(field)
-                        if field_info:
-                            struct_info["fields"].append(field_info)
-        self.result["structs"].append(struct_info)
-        return struct_info
-
-    def handle_union_specifier(self, node):
-        union_info = {
-            "kind": "union",
-            "name": "",
-            "fields": []
-        }
-        for child in node.children:
-            if child.type == "type_identifier":
-                union_info["name"] = child.text.decode()
-            elif child.type == "field_declaration_list":
-                for field in child.children:
-                    if field.type == "field_declaration":
-                        field_info = self.handle_field_declaration(field)
-                        if field_info:
-                            union_info["fields"].append(field_info)
-        self.result["unions"].append(union_info)
-        return union_info
-
-    def handle_enum_specifier(self, node):
-        enum_info = {
-            "kind": "enum",
-            "name": "",
-            "values": []
-        }
-        for child in node.children:
-            if child.type == "type_identifier":
-                enum_info["name"] = child.text.decode()
-            elif child.type == "enumerator_list":
-                for item in child.children:
-                    if item.type == "enumerator":
-                        name = ""
-                        value = ""
-                        for c in item.children:
-                            if c.type == "identifier":
-                                name = c.text.decode()
-                            elif c.type == "=":
-                                if c.next_named_sibling:
-                                    value = c.next_named_sibling.text.decode()
-                        enum_info["values"].append({"name": name, "value": value})
-        self.result["enums"].append(enum_info)
-        return enum_info
-
-    def handle_typedef(self, node):
-        alias = {
-            "original": "",
-            "new": ""
-        }
-        for child in node.children:
-            if child.type in ("primitive_type", "type_identifier", "struct_specifier", "union_specifier", "enum_specifier"):
-                alias["original"] = self.parse_type_node(child)
-            elif child.type == "identifier":
-                alias["new"] = child.text.decode()
-        if alias["original"] and alias["new"]:
-            self.result["typedefs"].append(alias)
-        return alias
-
-    def handle_preproc_define(self, node):
-        macro = {
-            "name": "",
-            "value": "",
-            "is_function_like": False
-        }
-        for child in node.children:
-            if child.type == "preproc_arg":
-                macro["name"] = child.text.decode()
-            elif child.type == "preproc_def":
-                macro["value"] = child.text.decode()
-            elif child.type == "preproc_params":
-                macro["is_function_like"] = True
-        self.result["macros"].append(macro)
-        return macro
-
-    def handle_declaration(self, node):
-        var_info = self.parse_declaration(node)
-        if var_info:
-            self.result["globals"].append(var_info)
-        return var_info
-
-    def handle_function_definition(self, node):
-        func_info = {
-            "name": "",
-            "return_type": "",
-            "parameters": [],
-            "body": []
-        }
-
-        for child in node.children:
-            if child.type == "function_declarator":
-                for c in child.children:
-                    if c.type == "identifier":
-                        func_info["name"] = c.text.decode()
-
-            elif child.type in ("primitive_type", "type_identifier", "struct_specifier"):
-                func_info["return_type"] = self.parse_type_node(child)
-
-            elif child.type == "parameter_list":
-                for param in child.children:
-                    if param.type == "parameter_declaration":
-                        param_info = {"name": "", "type": None}
-                        for c in param.children:
-                            if c.type in ("primitive_type", "type_identifier", "struct_specifier", "union_specifier", "enum_specifier"):
-                                param_info["type"] = self.parse_type_node(c)
-                            elif c.type == "identifier":
-                                param_info["name"] = c.text.decode()
-                        if param_info["name"] and param_info["type"]:
-                            func_info["parameters"].append(param_info)
-
-            elif child.type == "compound_statement":
-                for stmt in child.children:
-                    if stmt.type not in ("{", "}", ""):
-                        func_info["body"].append(self.build_ast_dict(stmt))
-
-        self.result["functions"].append(func_info)
-        return func_info
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Parse C source code and extract AST or structured data.")
-    parser.add_argument("-a", "--ast", action="store_true", help="Print the AST tree structure for debugging")
-    parser.add_argument("-j", "--json", action="store_true", help="Output parsed structured result in JSON format")
-    args = parser.parse_args()
+class PyParser(BaseParser):
+    def __init__(self):
+        import tree_sitter_python
 
-    code = '''
+        lang = Language(tree_sitter_python.language())
+        super().__init__(lang)
+
+
+c_code = """
 int sock_create(int family, int type, int protocol, struct socket **res)
 {
 	return __sock_create(current->nsproxy->net_ns, family, type, protocol, res, 0);
 }
-    '''
+"""
 
-    c_parser = CParser()
-    c_parser.set_source_code(code)
+py_code = """
+def hello():
+    print("Hello, World!")
+
+"""
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Parse source code and extract AST or structured data. Supports C and Python languages."
+    )
+    parser.add_argument(
+        "-a",
+        "--ast",
+        action="store_true",
+        help="Print the AST tree structure for debugging",
+    )
+    parser.add_argument(
+        "-j",
+        "--json",
+        action="store_true",
+        help="Output parsed structured result in JSON format",
+    )
+    parser.add_argument(
+        "-x", "--xml", action="store_true", help="Output AST as XML file"
+    )
+    parser.add_argument(
+        "-l",
+        "--lang",
+        choices=["c", "py"],
+        default="c",
+        help="Choose language parser: 'c' for C language, 'py' for Python",
+    )
+    args = parser.parse_args()
+
+    # 根据选择的语言创建对应的解析器实例
+    if args.lang == "py":
+        parser_instance = PyParser()
+        parser_instance.set_source_code(py_code)
+    else:
+        parser_instance = CParser()
+        parser_instance.set_source_code(c_code)
 
     # 可选：打印 AST 结构
     if args.ast:
-        c_parser.show_syntax_tree(detailed=True)
+        parser_instance.show_syntax_tree(detailed=True)
 
     # 遍历并解析 AST
-    c_parser.walk(c_parser.root_node)
+    parser_instance.walk(parser_instance.root_node)
 
     # 可选：输出结构化结果
     if args.json:
         import json
+
         print("\n\nStructured JSON Output:")
-        print(json.dumps(c_parser.get_parsed_result(), indent=2, ensure_ascii=False))
+        print(json.dumps(parser_instance.get_parsed_result(), indent=2, ensure_ascii=False))
+
+    # 新增: 输出XML
+    if args.xml:
+        xml_root = parser_instance.generate_xml()
+        tree = ET.ElementTree(xml_root)
+        tree.write(
+            "ast.xml", encoding="utf-8", xml_declaration=True, pretty_print=True
+        )
+        print("AST XML written to ast.xml")
