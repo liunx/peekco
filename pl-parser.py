@@ -69,15 +69,66 @@ class BaseParser:
     def _dict_to_xml(self, node_dict):
         """递归将AST字典转换为XML Element"""
         special_chars = {
-            ",": "comma",
-            ";": "semicolon",
+            # 算术与标点符号
+            "+": "plus",
+            "-": "minus",
+            "*": "asterisk",
+            "/": "slash",
+            "%": "percent",
+            "=": "assign",
+            "_": "underscore",
+            "^": "caret",
+            "&": "ampersand",
+            "!": "exclamation",
+            "@": "at",
+            "#": "hash",
+            "$": "dollar",
+            "~":  "tilde",
+            # 括号符号
             "(": "lparen",
             ")": "rparen",
             "{": "lbrace",
             "}": "rbrace",
-            "*": "star",
-            "->": "arrow",
+            "[": "lbracket",
+            "]": "rbracket",
+            # 标点符号
+            ";": "semicolon",
             ":": "colon",
+            "'":  "single_quote",
+            "\"":  "double_quote",
+            ",": "comma",
+            "<": "less",
+            ".":  "period",
+            ">": "greater",
+            "|": "vbar",
+            "?":  "question",
+            # 算术符号
+            "++": "double_plus",
+            "--": "double_minus",
+            # 关系运算符
+            "==":  "double_equal",
+            "!=": "not_equal",
+            ">=": "greater_equal",
+            "<=": "less_equal",
+            "&&": "double_ampersand",
+            "||": "double_vbar",
+            # 位运算符
+            "`": "bitwise_complement",
+            "<<": "left_shift",
+            ">>": "right_shift",
+            # 赋值运算符
+            "+=":  "add_assign",
+            "-=": "subtract_assign",
+            "*=": "multiply_assign",
+            "/=": "divide_assign",
+            "&=": "bitwise_and_assign",
+            "|=": "bitwise_or_assign",
+            "^=": "bitwise_xor_assign",
+            "<<=": "left_shift_assign",
+            ">>=": "right_shift_assign",
+            # xxx
+            "<-": "left_arrow",
+            "->": "right_arrow",
         }
 
         tag = node_dict["type"]
@@ -100,6 +151,10 @@ class CParser(BaseParser):
         lang = Language(tree_sitter_c.language())
         super().__init__(lang)
 
+    def to_uml(self):
+        xml_root = self.generate_xml()
+        pass
+
 
 class PyParser(BaseParser):
     def __init__(self):
@@ -109,23 +164,16 @@ class PyParser(BaseParser):
         super().__init__(lang)
 
 
-c_code = """
-int sock_create(int family, int type, int protocol, struct socket **res)
-{
-	return __sock_create(current->nsproxy->net_ns, family, type, protocol, res, 0);
-}
-"""
-
-py_code = """
-def hello():
-    print("Hello, World!")
-
-"""
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Parse source code and extract AST or structured data. Supports C and Python languages."
+    )
+    parser.add_argument(
+        "-f",
+        "--file",
+        type=str,
+        help="Path to source code file.",
+        required=True
     )
     parser.add_argument(
         "-a",
@@ -151,13 +199,18 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    # 根据选择的语言创建对应的解析器实例
+    # 读取源代码
+    if args.file:
+        with open(args.file, 'r', encoding='utf-8') as f:
+            source_code = f.read()
+
+    # 创建解析器实例并设置源代码
     if args.lang == "py":
         parser_instance = PyParser()
-        parser_instance.set_source_code(py_code)
+        parser_instance.set_source_code(source_code)
     else:
         parser_instance = CParser()
-        parser_instance.set_source_code(c_code)
+        parser_instance.set_source_code(source_code)
 
     # 可选：打印 AST 结构
     if args.ast:
