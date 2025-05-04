@@ -151,9 +151,17 @@ class CParser(BaseParser):
         lang = Language(tree_sitter_c.language())
         super().__init__(lang)
 
-    def to_uml(self):
+    def _text(self, sbyte, ebyte):
+        return self.source_bytes[sbyte:ebyte].decode("utf-8")
+
+    def generate_uml(self):
         xml_root = self.generate_xml()
-        pass
+        elements = xml_root.xpath("//function_definition/function_declarator/identifier")
+        for elem in elements:
+            sbyte, ebyte = int(elem.attrib['start_byte']), int(elem.attrib['end_byte'])
+            print(self._text(sbyte, ebyte))
+            params = elem.xpath("../parameter_list")
+            print(params)
 
 
 class PyParser(BaseParser):
@@ -191,6 +199,9 @@ if __name__ == "__main__":
         "-x", "--xml", action="store_true", help="Output AST as XML file"
     )
     parser.add_argument(
+        "-u", "--uml", action="store_true", help="Output AST as UML file"
+    )
+    parser.add_argument(
         "-l",
         "--lang",
         choices=["c", "py"],
@@ -226,7 +237,7 @@ if __name__ == "__main__":
         print("\n\nStructured JSON Output:")
         print(json.dumps(parser_instance.get_parsed_result(), indent=2, ensure_ascii=False))
 
-    # 新增: 输出XML
+    # 输出XML
     if args.xml:
         xml_root = parser_instance.generate_xml()
         tree = ET.ElementTree(xml_root)
@@ -234,3 +245,7 @@ if __name__ == "__main__":
             "ast.xml", encoding="utf-8", xml_declaration=True, pretty_print=True
         )
         print("AST XML written to ast.xml")
+
+    # 输出UML
+    if args.uml:
+        parser_instance.generate_uml()
