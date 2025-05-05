@@ -151,17 +151,65 @@ class CParser(BaseParser):
         lang = Language(tree_sitter_c.language())
         super().__init__(lang)
 
-    def _text(self, sbyte, ebyte):
+    def _text(self, elem):
+        sbyte, ebyte = int(elem.attrib['start_byte']), int(elem.attrib['end_byte'])
         return self.source_bytes[sbyte:ebyte].decode("utf-8")
+
+    def find_parameters(self, xml):
+        result = []
+        # 找到所有参数
+        elems = xml.xpath("./parameter_declaration")
+        for elem in elems:
+            text = self._text(elem)
+            result.append(text)
+        return result
+
+    def find_function(self, xml):
+        fun_dict = {}
+        # 函数名
+        elem = xml.xpath("./function_declarator/identifier")[0]
+        text = self._text(elem)
+        fun_dict['name'] = text
+        # 返回类型
+        elem = xml.xpath("./primitive_type")[0]
+        text = self._text(elem)
+        fun_dict['return_type'] = text
+        # 存储类说明符
+        elem = xml.xpath("./storage_class_specifier")
+        if elem:
+            text = self._text(elem[0])
+            fun_dict['storage_class_specifier'] = text
+        # 参数列表
+        elem = xml.xpath("./function_declarator/parameter_list")
+        params = []
+        if elem:
+            params = self.find_parameters(elem[0])
+        fun_dict['parameter_list'] = params
+        # 函数体
+        elems = xml.xpath("./compound_statement/*")
+        for elem in elems:
+            if elem.tag in ["lbrace", "rbrace"]:
+                continue
+            # 变量声明
+            if elem.tag == "declaration":
+                text = self._text(elem)
+                print(f"变量声明: {text}")
+            elif elem.tag == "expression_statement":
+                text = self._text(elem)
+                print(f"表达式语句: {text}")
+            elif elem.tag == "if_statement":
+                text = self._text(elem)
+                print(f"条件语句: {text}")
+
+        return fun_dict
 
     def generate_uml(self):
         xml_root = self.generate_xml()
-        elements = xml_root.xpath("//function_definition/function_declarator/identifier")
-        for elem in elements:
-            sbyte, ebyte = int(elem.attrib['start_byte']), int(elem.attrib['end_byte'])
-            print(self._text(sbyte, ebyte))
-            params = elem.xpath("../parameter_list")
-            print(params)
+        # 获取所有函数定义
+        elems = xml_root.xpath("//function_definition")
+        for elem in elems:
+            fun_dict = self.find_function(elem)
+            # print(fun_dict)
 
 
 class PyParser(BaseParser):
