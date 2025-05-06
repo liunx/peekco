@@ -3,6 +3,9 @@
 from tree_sitter import Parser, Language
 import argparse
 from lxml import etree as ET
+import re
+from collections import defaultdict
+import json
 
 
 class BaseParser:
@@ -126,9 +129,12 @@ class BaseParser:
             "^=": "bitwise_xor_assign",
             "<<=": "left_shift_assign",
             ">>=": "right_shift_assign",
-            # xxx
+            # 箭头
             "<-": "left_arrow",
             "->": "right_arrow",
+            # python 特有的
+            "is not": "is_not",
+            "not in": "not_in",
         }
 
         tag = node_dict["type"]
@@ -144,6 +150,54 @@ class BaseParser:
         return element
 
 
+class PathMapper:
+    def __init__(self):
+        self.root = defaultdict(dict)
+        # 修正后的正则表达式，匹配类似 "b[0]" 的带索引节点
+        self.index_pattern = re.compile(r"^([^\[]+)\[(\d+)\]$")
+
+    def _parse_segment(self, segment):
+        """解析路径段，返回节点名称和索引"""
+        match = self.index_pattern.match(segment)
+        if match:
+            return match.group(1), int(match.group(2))
+        return segment, None
+
+    def add_path(self, path, value):  # 添加 value 参数
+        """添加路径到映射结构，叶子节点存储 value"""
+        segments = path.strip("/").split("/")
+        current = self.root
+
+        for i, seg in enumerate(segments):
+            name, index = self._parse_segment(seg)
+            is_leaf = (i == len(segments)-1)
+
+            if index is not None:
+                if name not in current:
+                    current[name] = defaultdict(dict)
+                container = current[name]
+
+                if index not in container:
+                    # 叶子节点存储 value，非叶子节点保持字典结构
+                    container[index] = value if is_leaf else defaultdict(dict)
+                current = container[index]
+
+            else:
+                if name not in current:
+                    # 叶子节点存储 value，非叶子节点保持字典结构
+                    print(current, name)
+                    print(path)
+                    current[name] = value if is_leaf else defaultdict(dict)
+                current = current[name]
+
+    def to_dict(self):
+        """转换默认字典为普通字典（保留插入顺序）"""
+        def convert(data):
+            if isinstance(data, defaultdict):
+                return {k: convert(v) for k, v in data.items()}
+            return data
+        return convert(self.root)
+
 class CParser(BaseParser):
     def __init__(self):
         import tree_sitter_c
@@ -155,61 +209,35 @@ class CParser(BaseParser):
         sbyte, ebyte = int(elem.attrib['start_byte']), int(elem.attrib['end_byte'])
         return self.source_bytes[sbyte:ebyte].decode("utf-8")
 
-    def find_parameters(self, xml):
+    def xpath(self, path):
         result = []
-        # 找到所有参数
-        elems = xml.xpath("./parameter_declaration")
+        elems = self.xml_root.xpath(path)
         for elem in elems:
-            text = self._text(elem)
-            result.append(text)
+            result.append({"path": f"{self.xml_tree.getpath(elem)}", "value": f"{self._text(elem)}"})
         return result
 
-    def find_function(self, xml):
-        fun_dict = {}
-        # 函数名
-        elem = xml.xpath("./function_declarator/identifier")[0]
-        text = self._text(elem)
-        fun_dict['name'] = text
-        # 返回类型
-        elem = xml.xpath("./primitive_type")[0]
-        text = self._text(elem)
-        fun_dict['return_type'] = text
-        # 存储类说明符
-        elem = xml.xpath("./storage_class_specifier")
-        if elem:
-            text = self._text(elem[0])
-            fun_dict['storage_class_specifier'] = text
-        # 参数列表
-        elem = xml.xpath("./function_declarator/parameter_list")
-        params = []
-        if elem:
-            params = self.find_parameters(elem[0])
-        fun_dict['parameter_list'] = params
-        # 函数体
-        elems = xml.xpath("./compound_statement/*")
-        for elem in elems:
-            if elem.tag in ["lbrace", "rbrace"]:
-                continue
-            # 变量声明
-            if elem.tag == "declaration":
-                text = self._text(elem)
-                print(f"变量声明: {text}")
-            elif elem.tag == "expression_statement":
-                text = self._text(elem)
-                print(f"表达式语句: {text}")
-            elif elem.tag == "if_statement":
-                text = self._text(elem)
-                print(f"条件语句: {text}")
-
-        return fun_dict
-
     def generate_uml(self):
-        xml_root = self.generate_xml()
-        # 获取所有函数定义
-        elems = xml_root.xpath("//function_definition")
-        for elem in elems:
-            fun_dict = self.find_function(elem)
-            # print(fun_dict)
+        self.xml_root = self.generate_xml()
+        self.xml_tree = ET.ElementTree(self.xml_root)
+        paths = []
+        # 获取函数类型
+        paths += self.xpath("//function_definition/storage_class_specifier")
+        paths += self.xpath("//function_definition/primitive_type")
+        # 获取所有函数名
+        paths += self.xpath("//function_declarator/identifier")
+        # 获取参数列表
+        paths += self.xpath("//parameter_declaration//type_qualifier")
+        paths += self.xpath("//parameter_declaration//primitive_type")
+        paths += self.xpath("//parameter_declaration//type_identifier")
+        paths += self.xpath("//parameter_declaration//identifier")
+        # 获取函数体
+        paths += self.xpath("//compound_statement//argument_list")
+
+        # 整合到一起
+        mapper = PathMapper()
+        for p in paths:
+            mapper.add_path(p["path"], p["value"])
+        print(json.dumps(mapper.to_dict(), indent=2))
 
 
 class PyParser(BaseParser):
