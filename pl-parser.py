@@ -132,6 +132,8 @@ class BaseParser:
             # 箭头
             "<-": "left_arrow",
             "->": "right_arrow",
+            # 省略号
+            "...": "ellipsis",
             # python 特有的
             "is not": "is_not",
             "not in": "not_in",
@@ -209,35 +211,186 @@ class CParser(BaseParser):
         sbyte, ebyte = int(elem.attrib['start_byte']), int(elem.attrib['end_byte'])
         return self.source_bytes[sbyte:ebyte].decode("utf-8")
 
-    def xpath(self, path):
+    def struct_specifier(self, xml):
+        if xml.tag != "struct_specifier":
+            return None
+        result = ["struct"]
+        for child in xml.getchildren():
+            if (text := self.type_identifier(child)):
+                result.append(text)
+        return result
+
+    def pointer_declarator(self, xml):
+        if xml.tag != "pointer_declarator":
+            return None
         result = []
-        elems = self.xml_root.xpath(path)
-        for elem in elems:
-            result.append({"path": f"{self.xml_tree.getpath(elem)}", "value": f"{self._text(elem)}"})
+        for child in xml.iter():
+            if child.tag == "pointer_declarator":
+                result.append("*")
+            elif child.tag == "identifier":
+                result.append(child)
+                break
+            elif child.tag == "function_declarator":
+                # 返回指针的函数
+                result.append(child)
+                break
+        return result
+
+    def identifier(self, xml):
+        if xml.tag == "identifier":
+            return self._text(xml)
+        return None
+
+    def type_identifier(self, xml):
+        if xml.tag == "type_identifier":
+            return self._text(xml)
+        return None
+
+    def type_qualifier(self, xml):
+        if xml.tag == "type_qualifier":
+            return self._text(xml)
+        return None
+
+    def primitive_type(self, xml):
+        if xml.tag == "primitive_type":
+            return self._text(xml)
+        return None
+
+    def storage_class_specifier(self, xml):
+        if xml.tag == "storage_class_specifier":
+            return self._text(xml)
+        return None
+
+    def parameter_declaration(self, xml):
+        if xml.tag!= "parameter_declaration":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            if (text := self.identifier(child)):
+                result["param_name"] = text
+            elif (text := self.primitive_type(child)):
+                result.setdefault("primitive_type", []).append(text)
+            # 如果是指针类型，参数/函数类型会包含其中
+            elif (res := self.pointer_declarator(child)):
+                result["pointer_declarator"] = res[:-1]
+                elem = res[-1]
+                if elem.tag == "identifier":
+                    result["param_name"] = self._text(elem)
+            elif (res := self.struct_specifier(child)):
+                result["struct_specifier"] = res
+            elif (res := self.type_identifier(child)):
+                result["type_identifier"] = res
+            elif (res := self.type_qualifier(child)):
+                result["type_qualifier"] = res
+        return result
+
+    def variadic_parameter(self, xml):
+        if xml.tag!= "variadic_parameter":
+            return None
+        return {"variadic_parameter": "..."}
+
+    def parameter_list(self, xml):
+        result = []
+        if xml.tag != "parameter_list":
+            return None
+        for child in xml.getchildren():
+            if (res := self.parameter_declaration(child)):
+                result.append(res)
+            # 省略号
+            if (res := self.variadic_parameter(child)):
+                result.append(res)
+        return result
+
+    def parenthesized_declarator(self, xml):
+        if xml.tag != "parenthesized_declarator":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            if (res := self.pointer_declarator(child)):
+                result["pointer_declarator"] = res[:-1]
+                elem = res[-1]
+                # 处理函数类型
+                if (res := self.function_declarator(elem)):
+                    if res.get("identifier"):
+                        result["identifier"] = res["identifier"]
+                    if res.get("parameter_list"):
+                        result["parameter_list"] = res["parameter_list"]
+        return result
+
+    def function_declarator(self, xml):
+        result = {}
+        if xml.tag != "function_declarator":
+            return None
+        for child in xml.getchildren():
+            # 返回函数类型
+            if (res := self.parenthesized_declarator(child)):
+                result["parenthesized_declarator"] = res
+            # 参数列表
+            elif (res := self.parameter_list(child)):
+                result["parameter_list"] = res
+            # 函数名
+            elif (text := self.identifier(child)):
+                result["identifier"] = text
+        return result
+
+    def compound_statement(self, xml):
+        if xml.tag != "compound_statement":
+            return
+
+    def function_definition(self, xml):
+        if xml.tag != "function_definition":
+            return
+        result = {}
+
+        return_dict = {}
+        for child in xml.getchildren():
+            if (res := self.function_declarator(child)):
+                # 函数名
+                if res.get("identifier"):
+                    result["function_name"] = res["identifier"]
+                # 参数列表
+                if res.get("parameter_list"):
+                    result["parameters"] = res["parameter_list"]
+                # 返回函数类型
+                if (_res := res.get("parenthesized_declarator")):
+                    result["function_name"] = _res["identifier"]
+                    return_dict["function_type"] = _res
+            # 基本类型
+            elif (text := self.primitive_type(child)):
+                return_dict.setdefault("primitive_type", []).append(text)
+            # 存储类型
+            elif (text := self.storage_class_specifier(child)):
+                return_dict.setdefault("storage_class_specifier", []).append(text)
+            # 自定义类型
+            elif (text := self.type_identifier(child)):
+                return_dict.setdefault("type_identifier", []).append(text)
+            # 指针类型
+            elif (res := self.pointer_declarator(child)):
+                return_dict["pointer_declarator"] = res[:-1]
+                elem = res[-1]
+                # 包含 function_declarator
+                if (res := self.function_declarator(elem)):
+                    if res.get("identifier"):
+                        result["function_name"] = res["identifier"]
+                    if res.get("parameter_list"):
+                        result["parameters"] = res["parameter_list"]
+            # struct 类型
+            elif (res := self.struct_specifier(child)):
+                return_dict["struct_specifier"] = res
+            # 函数体
+            elif (res := self.compound_statement(child)):
+                result["compound_statement"] = res
+
+        result["return_type"] = return_dict
         return result
 
     def generate_uml(self):
         self.xml_root = self.generate_xml()
         self.xml_tree = ET.ElementTree(self.xml_root)
-        paths = []
-        # 获取函数类型
-        paths += self.xpath("//function_definition/storage_class_specifier")
-        paths += self.xpath("//function_definition/primitive_type")
-        # 获取所有函数名
-        paths += self.xpath("//function_declarator/identifier")
-        # 获取参数列表
-        paths += self.xpath("//parameter_declaration//type_qualifier")
-        paths += self.xpath("//parameter_declaration//primitive_type")
-        paths += self.xpath("//parameter_declaration//type_identifier")
-        paths += self.xpath("//parameter_declaration//identifier")
-        # 获取函数体
-        paths += self.xpath("//compound_statement//argument_list")
-
-        # 整合到一起
-        mapper = PathMapper()
-        for p in paths:
-            mapper.add_path(p["path"], p["value"])
-        print(json.dumps(mapper.to_dict(), indent=2))
+        elems = self.xml_root.xpath("//function_definition")
+        for elem in elems:
+            result = self.function_definition(elem)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 class PyParser(BaseParser):
@@ -304,7 +457,7 @@ if __name__ == "__main__":
         parser_instance.show_syntax_tree(detailed=True)
 
     # 遍历并解析 AST
-    parser_instance.walk(parser_instance.root_node)
+    # parser_instance.walk(parser_instance.root_node)
 
     # 可选：输出结构化结果
     if args.json:
