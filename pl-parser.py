@@ -241,6 +241,11 @@ class CParser(BaseParser):
             return self._text(xml)
         return None
 
+    def number_literal(self, xml):
+        if xml.tag == "number_literal":
+            return self._text(xml)
+        return None
+
     def type_identifier(self, xml):
         if xml.tag == "type_identifier":
             return self._text(xml)
@@ -333,9 +338,60 @@ class CParser(BaseParser):
                 result["identifier"] = text
         return result
 
+    def init_declarator(self, xml):
+        if xml.tag != "init_declarator":
+            return None
+        result = {"value": []}
+        for child in xml.getchildren():
+            # 变量名
+            if (text := self.identifier(child)):
+                result["variable_name"] = text
+            elif (text := self.number_literal(child)):
+                result["value"] = {"number_literal": text}
+        return result
+
+    def declaration(self, xml):
+        if xml.tag != "declaration":
+            return None
+        result = {"variables": []}
+        for child in xml.getchildren():
+            # 变量名
+            if (text := self.identifier(child)):
+                result["variables"].append({"variable_name": text})
+            # 基本类型
+            if (text := self.primitive_type(child)):
+                result.setdefault("primitive_type", []).append(text)
+            # 存储类型
+            elif (text := self.storage_class_specifier(child)):
+                result.setdefault("storage_class_specifier", []).append(text)
+            # 自定义类型
+            elif (text := self.type_identifier(child)):
+                result.setdefault("type_identifier", []).append(text)
+            # struct 类型
+            elif (res := self.struct_specifier(child)):
+                result["struct_specifier"] = res
+            # 指针类型
+            elif (res := self.pointer_declarator(child)):
+                _res = {"pointer_declarator": res[:-1]}
+                elem = res[-1]
+                if (text := self.identifier(elem)):
+                    _res["variable_name"] = text
+                result["variables"].append(_res)
+            # 初始化
+            elif (res := self.init_declarator(child)):
+                result["variables"].append(res)
+
+        return result
+
     def compound_statement(self, xml):
         if xml.tag != "compound_statement":
             return
+        result = []
+        for child in xml.getchildren():
+            if (res := self.declaration(child)):
+                result.append(res)
+
+        return result
 
     def function_definition(self, xml):
         if xml.tag != "function_definition":
