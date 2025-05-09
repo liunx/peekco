@@ -32,6 +32,13 @@ class BaseParser:
             "children": [self.build_ast_dict(child) for child in node.children],
         }
 
+    def flatten(self, lst):
+        for item in lst:
+            if isinstance(item, list):
+                yield from self.flatten(item)
+            else:
+                yield item
+
     def _walk(self, node, depth=0, detailed=False):
         indent = "  " * depth
         if detailed:
@@ -152,54 +159,6 @@ class BaseParser:
         return element
 
 
-class PathMapper:
-    def __init__(self):
-        self.root = defaultdict(dict)
-        # 修正后的正则表达式，匹配类似 "b[0]" 的带索引节点
-        self.index_pattern = re.compile(r"^([^\[]+)\[(\d+)\]$")
-
-    def _parse_segment(self, segment):
-        """解析路径段，返回节点名称和索引"""
-        match = self.index_pattern.match(segment)
-        if match:
-            return match.group(1), int(match.group(2))
-        return segment, None
-
-    def add_path(self, path, value):  # 添加 value 参数
-        """添加路径到映射结构，叶子节点存储 value"""
-        segments = path.strip("/").split("/")
-        current = self.root
-
-        for i, seg in enumerate(segments):
-            name, index = self._parse_segment(seg)
-            is_leaf = (i == len(segments)-1)
-
-            if index is not None:
-                if name not in current:
-                    current[name] = defaultdict(dict)
-                container = current[name]
-
-                if index not in container:
-                    # 叶子节点存储 value，非叶子节点保持字典结构
-                    container[index] = value if is_leaf else defaultdict(dict)
-                current = container[index]
-
-            else:
-                if name not in current:
-                    # 叶子节点存储 value，非叶子节点保持字典结构
-                    print(current, name)
-                    print(path)
-                    current[name] = value if is_leaf else defaultdict(dict)
-                current = current[name]
-
-    def to_dict(self):
-        """转换默认字典为普通字典（保留插入顺序）"""
-        def convert(data):
-            if isinstance(data, defaultdict):
-                return {k: convert(v) for k, v in data.items()}
-            return data
-        return convert(self.root)
-
 class CParser(BaseParser):
     def __init__(self):
         import tree_sitter_c
@@ -266,8 +225,39 @@ class CParser(BaseParser):
             return self._text(xml)
         return None
 
+    def binary_expression(self, xml):
+        if xml.tag != "binary_expression":
+            return None
+
+    def expression_statement(self, xml):
+        if xml.tag != "expression_statement":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            pass
+
+    def call_expression(self, xml):
+        if xml.tag != "call_expression":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            if (text := self.identifier(child)):
+                result["function_name"] = text
+            elif (res := self.argument_list(child)):
+                result["arguments"] = res
+        return result
+
+    def argument_list(self, xml):
+        if xml.tag != "argument_list":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if (text := self.identifier(child)):
+                result.append({child.tag: text})
+        return result
+
     def parameter_declaration(self, xml):
-        if xml.tag!= "parameter_declaration":
+        if xml.tag != "parameter_declaration":
             return None
         result = {}
         for child in xml.getchildren():
@@ -341,14 +331,45 @@ class CParser(BaseParser):
     def init_declarator(self, xml):
         if xml.tag != "init_declarator":
             return None
-        result = {"value": []}
+        result = {"variable_decl": {}, "variable_init": {}}
+        # 变量声明 = 值, 从 = 处一分为二来解析
+        decl = []
+        init = []
+        p = decl
         for child in xml.getchildren():
-            # 变量名
+            if child.tag == "assign":
+                p = init
+                continue
+            p.append(child)
+        for child in decl:
             if (text := self.identifier(child)):
-                result["variable_name"] = text
-            elif (text := self.number_literal(child)):
-                result["value"] = {"number_literal": text}
+                result["variable_decl"]["variable_name"] = text
+            elif (res := self.pointer_declarator(child)):
+                result["variable_decl"]["pointer_declarator"] = res[:-1]
+                elem = res[-1]
+                if (text := self.identifier(elem)):
+                    result["variable_decl"]["variable_name"] = text
+        for child in init:
+            if (text := self.number_literal(child)):
+                result["variable_init"]["number_literal"] = text
+            elif (res := self.call_expression(child)):
+                result["variable_init"]["call_expression"] = res
+
         return result
+
+    def array_declarator(self, xml):
+        if xml.tag != "array_declarator":
+            return None
+        result = []
+        for child in xml.iter("array_declarator"):
+            res = []
+            for _child in child.getchildren():
+                if _child.tag in ["identifier", "number_literal"]:
+                    res.append({_child.tag: self._text(_child)})
+            result.append(res)
+        # 调整顺序
+        res = list(self.flatten(result[::-1]))
+        return {xml.tag: res[1:], "variable_name": res[0]}
 
     def declaration(self, xml):
         if xml.tag != "declaration":
@@ -377,6 +398,9 @@ class CParser(BaseParser):
                 if (text := self.identifier(elem)):
                     _res["variable_name"] = text
                 result["variables"].append(_res)
+            # 数组类型
+            elif (res := self.array_declarator(child)):
+                result["variables"].append(res)
             # 初始化
             elif (res := self.init_declarator(child)):
                 result["variables"].append(res)
@@ -446,7 +470,7 @@ class CParser(BaseParser):
         elems = self.xml_root.xpath("//function_definition")
         for elem in elems:
             result = self.function_definition(elem)
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(result["compound_statement"], indent=2, ensure_ascii=False))
 
 
 class PyParser(BaseParser):
