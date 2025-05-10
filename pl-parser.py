@@ -215,6 +215,16 @@ class CParser(BaseParser):
             return self._text(xml)
         return None
 
+    def field_identifier(self, xml):
+        if xml.tag == "field_identifier":
+            return self._text(xml)
+        return None
+
+    def statement_identifier(self, xml):
+        if xml.tag == "statement_identifier":
+            return self._text(xml)
+        return None
+
     def type_qualifier(self, xml):
         if xml.tag == "type_qualifier":
             return self._text(xml)
@@ -314,6 +324,8 @@ class CParser(BaseParser):
                 result = {child.tag: res}
             elif (res := self.assignment_expression(child)):
                 result = {child.tag: res}
+            elif (res := self.goto_statement(child)):
+                result = {child.tag: res}
         return result
 
     def call_expression(self, xml):
@@ -332,7 +344,22 @@ class CParser(BaseParser):
     def field_expression(self, xml):
         if xml.tag != "field_expression":
             return None
-        return self._text(xml)
+        result = {}
+        left, op, right = [child for child in xml.getchildren()]
+        # left
+        if (text := self.identifier(left)):
+            result["left"] = {left.tag: text}
+        elif (res := self.call_expression(left)):
+            result["left"] = {left.tag: res}
+        # operator
+        result["operator"] = self._text(op)
+        # right
+        if (text := self.field_identifier(right)):
+            result["right"] = {right.tag: text}
+        elif (res := self.call_expression(right)):
+            result["right"] = {right.tag: res}
+
+        return result
 
     def pointer_expression(self, xml):
         if xml.tag != "pointer_expression":
@@ -551,6 +578,26 @@ class CParser(BaseParser):
                 statement.append(res)
             elif (res := self.compound_statement(child)):
                 statement.append(res)
+            elif (res := self.goto_statement(child)):
+                statement.append({child.tag: res})
+            elif (res := self.if_statement(child)):
+                statement.append({child.tag: res})
+            elif (res := self.else_clause(child)):
+                statement.append({child.tag: res})
+        if statement:
+            result["statement"] = statement
+        return result
+
+    def else_clause(self, xml):
+        if xml.tag != "else_clause":
+            return None
+        result = {}
+        statement = []
+        for child in xml.getchildren():
+            if (res := self.expression_statement(child)):
+                statement.append(res)
+            elif (res := self.compound_statement(child)):
+                statement.append(res)
             elif (res := self.if_statement(child)):
                 statement.append({child.tag: res})
         if statement:
@@ -566,9 +613,22 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif (res := self.if_statement(child)):
                 result.append({child.tag: res})
+            elif (res := self.else_clause(child)):
+                result.append({child.tag: res})
             elif (res := self.expression_statement(child)):
                 result.append({child.tag: res})
+            elif (res := self.goto_statement(child)):
+                result.append({child.tag: res})
 
+        return result
+
+    def goto_statement(self, xml):
+        if xml.tag != "goto_statement":
+            return
+        result = {}
+        for child in xml.getchildren():
+            if (text := self.statement_identifier(child)):
+                result["statement_identifier"] = text
         return result
 
     def function_definition(self, xml):
