@@ -277,7 +277,6 @@ class CParser(BaseParser):
             result["right"] = {right.tag: res}
         elif (res := self.parenthesized_expression(right)):
             result["right"] = {right.tag: res}
-
         return result
 
     def unary_expression(self, xml):
@@ -307,12 +306,29 @@ class CParser(BaseParser):
     def assignment_expression(self, xml):
         if xml.tag!= "assignment_expression":
             return None
-        result = [child for child in xml.getchildren()]
-        variable = result[0]
-        value = result[-1]
         result = {}
-        result["name"] = self._text(variable)
-        result["value"] = self._text(value)
+        left, op, right = [child for child in xml.getchildren()]
+        if (text := self.identifier(left)):
+            result["left"] = {left.tag: text}
+        result["operator"] = self._text(op)
+        if (text := self.identifier(right)):
+            result["right"] = {right.tag: text}
+        elif (text := self.number_literal(right)):
+            result["right"] = {right.tag: text}
+        elif (text := self.string_literal(right)):
+            result["right"] = {right.tag: text}
+        elif (res := self.conditional_expresstion(right)):
+            result["right"] = {right.tag: res}
+        return result
+
+    def update_expression(self, xml):
+        if xml.tag != "update_expression":
+            return None
+        result = {}
+        op, operand = [child for child in xml.getchildren()]
+        result["operator"] = self._text(op)
+        if (text := self.identifier(operand)):
+            result["operand"] = text
         return result
 
     def expression_statement(self, xml):
@@ -325,6 +341,8 @@ class CParser(BaseParser):
             elif (res := self.assignment_expression(child)):
                 result = {child.tag: res}
             elif (res := self.goto_statement(child)):
+                result = {child.tag: res}
+            elif (res := self.for_statement(child)):
                 result = {child.tag: res}
         return result
 
@@ -358,7 +376,6 @@ class CParser(BaseParser):
             result["right"] = {right.tag: text}
         elif (res := self.call_expression(right)):
             result["right"] = {right.tag: res}
-
         return result
 
     def pointer_expression(self, xml):
@@ -379,15 +396,35 @@ class CParser(BaseParser):
         result = {}
         for child in xml.getchildren():
             if (res := self.expression_statement(child)):
-                result["expression_statement"] = res
+                result[child.tag] = res
             elif (res := self.binary_expression(child)):
-                result["binary_expression"] = res
+                result[child.tag] = res
             elif (res := self.unary_expression(child)):
-                result["unary_expression"] = res
+                result[child.tag] = res
             elif (text := self.identifier(child)):
-                result["identifier"] = text
+                result[child.tag] = text
             elif (res := self.call_expression(child)):
-                result["call_expression"] = res
+                result[child.tag] = res
+            elif (res := self.field_expression(child)):
+                result[child.tag] = res
+        return result
+
+    def conditional_expresstion(self, xml):
+        if xml.tag != "conditional_expression":
+            return None
+        result = {}
+        # [condition, true_expr, false_expr]
+        _list = []
+        for child in xml.getchildren():
+            if (res := self.call_expression(child)):
+                _list.append({child.tag: res})
+            elif (res := self.field_expression(child)):
+                _list.append({child.tag: res})
+            elif (res := self.identifier(child)):
+                _list.append({child.tag: res})
+        result["condition"] = _list[0]
+        result["true_expr"] = _list[1]
+        result["false_expr"] = _list[2]
         return result
 
     def argument_list(self, xml):
@@ -447,7 +484,7 @@ class CParser(BaseParser):
             return None
         for child in xml.getchildren():
             if (res := self.parameter_declaration(child)):
-                result.append(res)
+                result.append({"parameter": res})
             # 省略号
             if (res := self.variadic_parameter(child)):
                 result.append(res)
@@ -513,7 +550,6 @@ class CParser(BaseParser):
                 result["assigned"]["call_expression"] = res
             elif (res := self.binary_expression(child)):
                 result["assigned"]["binary_expression"] = res
-
         return result
 
     def array_declarator(self, xml):
@@ -563,7 +599,6 @@ class CParser(BaseParser):
             # 初始化
             elif (res := self.init_declarator(child)):
                 result.setdefault("variables", []).append(res)
-
         return result
 
     def if_statement(self, xml):
@@ -575,14 +610,21 @@ class CParser(BaseParser):
             if (res := self.parenthesized_expression(child)):
                 result["condition"] = res
             elif (res := self.expression_statement(child)):
-                statement.append(res)
+                statement = res
             elif (res := self.compound_statement(child)):
-                statement.append(res)
+                statement = res
             elif (res := self.goto_statement(child)):
                 statement.append({child.tag: res})
             elif (res := self.if_statement(child)):
                 statement.append({child.tag: res})
+            # 处理 if..else..语句
             elif (res := self.else_clause(child)):
+                if "elseif_clause" in res:
+                    result["elseif_clause"] = res["elseif_clause"]
+                    del res["elseif_clause"]
+                else:
+                    result[child.tag] = res
+            elif (res := self.for_statement(child)):
                 statement.append({child.tag: res})
         if statement:
             result["statement"] = statement
@@ -595,13 +637,47 @@ class CParser(BaseParser):
         statement = []
         for child in xml.getchildren():
             if (res := self.expression_statement(child)):
-                statement.append(res)
+                statement = res
             elif (res := self.compound_statement(child)):
-                statement.append(res)
+                statement = res
+            # else-if 子句
             elif (res := self.if_statement(child)):
-                statement.append({child.tag: res})
+                result["elseif_clause"] = res
         if statement:
             result["statement"] = statement
+        return result
+
+    def for_statement(self, xml):
+        if xml.tag != "for_statement":
+            return None
+        result = {}
+        condition = {}
+        for child in xml.getchildren():
+            if (res := self.assignment_expression(child)):
+                condition[child.tag] = res
+            elif (res := self.binary_expression(child)):
+                condition[child.tag] = res
+            elif (res := self.update_expression(child)):
+                condition[child.tag] = res
+            elif (res := self.compound_statement(child)):
+                result["statement"] = res
+        result["condition"] = condition
+        return result
+
+    def _handle_if_else(self, res):
+        result = []
+        result.append({"if_statement": res})
+        while True:
+            if (_res := res.get("elseif_clause")):
+                result.append({"elseif_clause": _res})
+                del res["elseif_clause"]
+                res = _res
+            elif (_res := res.get("else_clause")):
+                result.append({"else_clause": _res})
+                del res["else_clause"]
+                break
+            else:
+                break
         return result
 
     def compound_statement(self, xml):
@@ -612,14 +688,13 @@ class CParser(BaseParser):
             if (res := self.declaration(child)):
                 result.append({child.tag: res})
             elif (res := self.if_statement(child)):
-                result.append({child.tag: res})
-            elif (res := self.else_clause(child)):
-                result.append({child.tag: res})
+                result += self._handle_if_else(res)
             elif (res := self.expression_statement(child)):
                 result.append({child.tag: res})
             elif (res := self.goto_statement(child)):
                 result.append({child.tag: res})
-
+            elif (res := self.for_statement(child)):
+                result.append({child.tag: res})
         return result
 
     def goto_statement(self, xml):
