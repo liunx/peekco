@@ -377,12 +377,16 @@ class CParser(BaseParser):
             result["left"] = {left.tag: res}
         elif (res := self.field_expression(left)):
             result["left"] = {left.tag: res}
+        elif (res := self.subscript_expression(left)):
+            result["left"] = {left.tag: res}
         # operator
         result["operator"] = self._text(op)
         # right
         if (text := self.field_identifier(right)):
             result["right"] = {right.tag: text}
         elif (res := self.call_expression(right)):
+            result["right"] = {right.tag: res}
+        elif (res := self.subscript_expression(right)):
             result["right"] = {right.tag: res}
         return result
 
@@ -396,6 +400,8 @@ class CParser(BaseParser):
             result["operand"] = {operand.tag: text}
         elif (text := self.identifier(operand)):
             result["operand"] = {operand.tag: text}
+        elif (res := self.subscript_expression(operand)):
+            result["operand"] = {operand.tag: res}
         return result
 
     def parenthesized_expression(self, xml):
@@ -554,6 +560,8 @@ class CParser(BaseParser):
             result["left"] = {left.tag: res}
         elif (res := self.pointer_declarator(left)):
             result["left"] = {left.tag: res}
+        elif (res := self.array_declarator(left)):
+            result["left"] = {left.tag: res}
         result["operator"] = self._text(op)
         if (res := self.identifier(right)):
             result["right"] = {right.tag: res}
@@ -561,11 +569,15 @@ class CParser(BaseParser):
             result["right"] = {right.tag: res}
         elif (res := self.subscript_expression(right)):
             result["right"] = {right.tag: res}
+        elif (res := self.field_expression(right)):
+            result["right"] = {right.tag: res}
         elif (res := self.number_literal(right)):
             result["right"] = {right.tag: res}
         elif (res := self.string_literal(right)):
             result["right"] = {right.tag: res}
         elif (res := self.null_identifier(right)):
+            result["right"] = {right.tag: res}
+        elif (res := self.initializer_list(right)):
             result["right"] = {right.tag: res}
         return result
 
@@ -581,16 +593,32 @@ class CParser(BaseParser):
             result.append(res)
         # 调整顺序
         res = list(self.flatten(result[::-1]))
-        return {xml.tag: res[1:], "name": res[0]}
+        return {"dimension": res[1:], "name": res[0]}
+
+    def initializer_list(self, xml):
+        if xml.tag != "initializer_list":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if (res := self.identifier(child)):
+                result.append({child.tag: res})
+            elif (res := self.number_literal(child)):
+                result.append({child.tag: res})
+            elif (res := self.string_literal(child)):
+                result.append({child.tag: res})
+            elif (res := self.initializer_list(child)):
+                result.append({child.tag: res})
+        return result
 
     def declaration(self, xml):
         if xml.tag != "declaration":
             return None
         result = {}
+        variables = []
         for child in xml.getchildren():
             # 变量名
             if (text := self.identifier(child)):
-                result.setdefault("variables", []).append({"name": text})
+                variables.append({"variable": {child.tag: text}})
             # 基本类型
             if (text := self.primitive_type(child)):
                 result.setdefault("primitive_type", []).append(text)
@@ -602,16 +630,18 @@ class CParser(BaseParser):
                 result.setdefault("type_identifier", []).append(text)
             # struct 类型
             elif (res := self.struct_specifier(child)):
-                result["struct_specifier"] = res
+                result[child.tag] = res
             # 指针类型
             elif (res := self.pointer_declarator(child)):
-                result["variables"].append({child.tag: res})
+                variables.append({"variable": {child.tag: res}})
             # 数组类型
             elif (res := self.array_declarator(child)):
-                result.setdefault("variables", []).append(res)
+                variables.append(res)
             # 初始化
             elif (res := self.init_declarator(child)):
-                result.setdefault("variables", []).append(res)
+                variables.append({"variable": res})
+        if variables:
+            result["variables"] = variables
         return result
 
     def if_statement(self, xml):
