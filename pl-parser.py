@@ -124,8 +124,8 @@ class BaseParser:
             "||": "double_vbar",
             # 位运算符
             "`": "bitwise_complement",
-            "<<": "left_shift",
-            ">>": "right_shift",
+            "<<": "left_operand_shift",
+            ">>": "right_operand_shift",
             # 赋值运算符
             "+=":  "add_assign",
             "-=": "subtract_assign",
@@ -134,11 +134,11 @@ class BaseParser:
             "&=": "bitwise_and_assign",
             "|=": "bitwise_or_assign",
             "^=": "bitwise_xor_assign",
-            "<<=": "left_shift_assign",
-            ">>=": "right_shift_assign",
+            "<<=": "left_operand_shift_assign",
+            ">>=": "right_operand_shift_assign",
             # 箭头
-            "<-": "left_arrow",
-            "->": "right_arrow",
+            "<-": "left_operand_arrow",
+            "->": "right_operand_arrow",
             # 省略号
             "...": "ellipsis",
             # python 特有的
@@ -250,39 +250,39 @@ class CParser(BaseParser):
         if xml.tag != "binary_expression":
             return None
         result = {}
-        left, op, right = [child for child in xml.getchildren()]
+        left_operand, op, right_operand = [child for child in xml.getchildren()]
         # 左值
-        if (text := self.field_expression(left)):
-            result["left"] = {left.tag: text}
-        elif (text := self.identifier(left)):
-            result["left"] = {left.tag: text}
-        elif (text := self.number_literal(left)):
-            result["left"] = {left.tag: text}
-        elif (res := self.binary_expression(left)):
-            result["left"] = {left.tag: res}
-        elif (res := self.unary_expression(left)):
-            result["left"] = {left.tag: res}
-        elif (res := self.call_expression(left)):
-            result["left"] = {left.tag: res}
-        elif (res := self.parenthesized_expression(left)):
-            result["left"] = {left.tag: res}
+        if (text := self.field_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: text}
+        elif (text := self.identifier(left_operand)):
+            result["left_operand"] = {left_operand.tag: text}
+        elif (text := self.number_literal(left_operand)):
+            result["left_operand"] = {left_operand.tag: text}
+        elif (res := self.binary_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif (res := self.unary_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif (res := self.call_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif (res := self.parenthesized_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
         # 操作符
         result["operator"] = self._text(op)
         # 右值
-        if (text := self.field_expression(right)):
-            result["right"] = {right.tag: text}
-        elif (text := self.identifier(right)):
-            result["right"] = {right.tag: text}
-        elif (text := self.number_literal(right)):
-            result["right"] = {right.tag: text}
-        elif (res := self.binary_expression(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.unary_expression(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.call_expression(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.parenthesized_expression(right)):
-            result["right"] = {right.tag: res}
+        if (text := self.field_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: text}
+        elif (text := self.identifier(right_operand)):
+            result["right_operand"] = {right_operand.tag: text}
+        elif (text := self.number_literal(right_operand)):
+            result["right_operand"] = {right_operand.tag: text}
+        elif (res := self.binary_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.unary_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.call_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.parenthesized_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
         return result
 
     def unary_expression(self, xml):
@@ -313,18 +313,18 @@ class CParser(BaseParser):
         if xml.tag!= "assignment_expression":
             return None
         result = {}
-        left, op, right = [child for child in xml.getchildren()]
-        if (text := self.identifier(left)):
-            result["left"] = {left.tag: text}
+        left_operand, op, right_operand = [child for child in xml.getchildren()]
+        if (text := self.identifier(left_operand)):
+            result["left_operand"] = {left_operand.tag: text}
         result["operator"] = self._text(op)
-        if (text := self.identifier(right)):
-            result["right"] = {right.tag: text}
-        elif (text := self.number_literal(right)):
-            result["right"] = {right.tag: text}
-        elif (text := self.string_literal(right)):
-            result["right"] = {right.tag: text}
-        elif (res := self.conditional_expresstion(right)):
-            result["right"] = {right.tag: res}
+        if (text := self.identifier(right_operand)):
+            result["right_operand"] = {right_operand.tag: text}
+        elif (text := self.number_literal(right_operand)):
+            result["right_operand"] = {right_operand.tag: text}
+        elif (text := self.string_literal(right_operand)):
+            result["right_operand"] = {right_operand.tag: text}
+        elif (res := self.conditional_expresstion(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
         return result
 
     def update_expression(self, xml):
@@ -358,36 +358,36 @@ class CParser(BaseParser):
         result = {}
         for child in xml.getchildren():
             if (text := self.identifier(child)):
-                result["name"] = text
+                result[child.tag] = text
             elif (text := self.field_expression(child)):
-                result["field_expression"] = text
+                result[child.tag] = text
             elif (res := self.argument_list(child)):
-                result["arguments"] = res
+                result[child.tag] = res
         return result
 
     def field_expression(self, xml):
         if xml.tag != "field_expression":
             return None
         result = {}
-        left, op, right = [child for child in xml.getchildren()]
-        # left
-        if (text := self.identifier(left)):
-            result["left"] = {left.tag: text}
-        elif (res := self.call_expression(left)):
-            result["left"] = {left.tag: res}
-        elif (res := self.field_expression(left)):
-            result["left"] = {left.tag: res}
-        elif (res := self.subscript_expression(left)):
-            result["left"] = {left.tag: res}
+        left_operand, op, right_operand = [child for child in xml.getchildren()]
+        # left_operand
+        if (text := self.identifier(left_operand)):
+            result["left_operand"] = {left_operand.tag: text}
+        elif (res := self.call_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif (res := self.field_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif (res := self.subscript_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
         # operator
         result["operator"] = self._text(op)
-        # right
-        if (text := self.field_identifier(right)):
-            result["right"] = {right.tag: text}
-        elif (res := self.call_expression(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.subscript_expression(right)):
-            result["right"] = {right.tag: res}
+        # right_operand
+        if (text := self.field_identifier(right_operand)):
+            result["right_operand"] = {right_operand.tag: text}
+        elif (res := self.call_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.subscript_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
         return result
 
     def pointer_expression(self, xml):
@@ -455,7 +455,7 @@ class CParser(BaseParser):
                 _list.append({child.tag: res})
             elif (res := self.number_literal(child)):
                 _list.append({child.tag: res})
-        result["array_name"] = _list[0]
+        result["array_expression"] = _list[0]
         result["index"] = _list[1]
         return result
 
@@ -486,11 +486,12 @@ class CParser(BaseParser):
         if xml.tag != "parameter_declaration":
             return None
         result = {}
+        primitive_type = []
         for child in xml.getchildren():
             if (text := self.identifier(child)):
                 result[child.tag] = text
             elif (text := self.primitive_type(child)):
-                result.setdefault("primitive_type", []).append(text)
+                primitive_type.append(text)
             # 如果是指针类型，参数/函数类型会包含其中
             elif (res := self.pointer_declarator(child)):
                 result[child.tag] = res
@@ -500,6 +501,8 @@ class CParser(BaseParser):
                 result[child.tag] = res
             elif (res := self.type_qualifier(child)):
                 result[child.tag] = res
+        if primitive_type:
+            result["primitive_type"] = " ".join(primitive_type)
         return result
 
     def variadic_parameter(self, xml):
@@ -555,30 +558,30 @@ class CParser(BaseParser):
         if xml.tag != "init_declarator":
             return None
         result = {}
-        left, op, right = [child for child in xml.getchildren()]
-        if (res := self.identifier(left)):
-            result["left"] = {left.tag: res}
-        elif (res := self.pointer_declarator(left)):
-            result["left"] = {left.tag: res}
-        elif (res := self.array_declarator(left)):
-            result["left"] = {left.tag: res}
+        left_operand, op, right_operand = [child for child in xml.getchildren()]
+        if (res := self.identifier(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif (res := self.pointer_declarator(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif (res := self.array_declarator(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
         result["operator"] = self._text(op)
-        if (res := self.identifier(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.pointer_expression(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.subscript_expression(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.field_expression(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.number_literal(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.string_literal(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.null_identifier(right)):
-            result["right"] = {right.tag: res}
-        elif (res := self.initializer_list(right)):
-            result["right"] = {right.tag: res}
+        if (res := self.identifier(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.pointer_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.subscript_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.field_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.number_literal(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.string_literal(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.null_identifier(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.initializer_list(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
         return result
 
     def array_declarator(self, xml):
@@ -615,19 +618,22 @@ class CParser(BaseParser):
             return None
         result = {}
         variables = []
+        primitive_type = []
+        storage_class_specifier = []
+        type_identifier = []
         for child in xml.getchildren():
             # 变量名
             if (text := self.identifier(child)):
                 variables.append({"variable": {child.tag: text}})
             # 基本类型
             if (text := self.primitive_type(child)):
-                result.setdefault("primitive_type", []).append(text)
+                primitive_type.append(text)
             # 存储类型
             elif (text := self.storage_class_specifier(child)):
-                result.setdefault("storage_class_specifier", []).append(text)
+                storage_class_specifier.append(text)
             # 自定义类型
             elif (text := self.type_identifier(child)):
-                result.setdefault("type_identifier", []).append(text)
+                type_identifier.append(text)
             # struct 类型
             elif (res := self.struct_specifier(child)):
                 result[child.tag] = res
@@ -642,6 +648,12 @@ class CParser(BaseParser):
                 variables.append({"variable": res})
         if variables:
             result["variables"] = variables
+        if primitive_type:
+            result["primitive_type"] = " ".join(primitive_type)
+        if storage_class_specifier:
+            result["storage_class_specifier"] = " ".join(storage_class_specifier)
+        if type_identifier:
+            result["type_identifier"] = " ".join(type_identifier)
         return result
 
     def if_statement(self, xml):
@@ -755,6 +767,9 @@ class CParser(BaseParser):
         result = {}
         header = {}
         return_dict = {}
+        primitive_type = []
+        storage_class_specifier = []
+        type_identifier = []
         for child in xml.getchildren():
             if (res := self.function_declarator(child)):
                 # 函数名
@@ -769,13 +784,13 @@ class CParser(BaseParser):
                     return_dict["function_type"] = _res
             # 基本类型
             elif (text := self.primitive_type(child)):
-                return_dict.setdefault("primitive_type", []).append(text)
+                primitive_type.append(text)
             # 存储类型
             elif (text := self.storage_class_specifier(child)):
-                return_dict.setdefault("storage_class_specifier", []).append(text)
+                storage_class_specifier.append(text)
             # 自定义类型
             elif (text := self.type_identifier(child)):
-                return_dict.setdefault("type_identifier", []).append(text)
+                type_identifier.append(text)
             # 指针类型
             elif (res := self.pointer_declarator(child)):
                 return_dict["pointers"] = res["pointers"]
@@ -788,6 +803,12 @@ class CParser(BaseParser):
             # 函数体
             elif (res := self.compound_statement(child)):
                 result["body"] = res
+        if primitive_type:
+            return_dict["primitive_type"] = " ".join(primitive_type)
+        if storage_class_specifier:
+            return_dict["storage_class_specifier"] = " ".join(storage_class_specifier)
+        if type_identifier:
+            return_dict["type_identifier"] = " ".join(type_identifier)
         header["return"] = return_dict
         result["header"] = header
         return result
