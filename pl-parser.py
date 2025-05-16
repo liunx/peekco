@@ -176,7 +176,7 @@ class CParser(BaseParser):
         result = None
         for child in xml.getchildren():
             if (text := self.type_identifier(child)):
-                result = text
+                result = f"struct {text}"
         return result
 
     def pointer_declarator(self, xml):
@@ -193,7 +193,7 @@ class CParser(BaseParser):
             elif (res := self.function_declarator(child)):
                 result[child.tag] = res
                 break
-        result["pointers"] = "*" * count
+        result["asterisk"] = "*" * count
         return result
 
     def identifier(self, xml):
@@ -793,7 +793,7 @@ class CParser(BaseParser):
                 type_identifier.append(text)
             # 指针类型
             elif (res := self.pointer_declarator(child)):
-                return_dict["pointers"] = res["pointers"]
+                return_dict["asterisk"] = res["asterisk"]
                 if (_res := res.get("function_declarator")):
                     header["name"] = _res["identifier"]
                     header["parameters"] = _res["parameter_list"]
