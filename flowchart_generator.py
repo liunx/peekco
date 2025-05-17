@@ -63,26 +63,27 @@ zh_tags = {
 }
 
 
-def handle_lhs_op_rhs(node, parent_prefix="", field_expression=False):
+def _handle_lhs_op_rhs(node, parent_prefix="", field_expression=False):
     """处理左操作数、操作符和右操作数"""
     lines = []
     text = []
-    result = {}
-    lhs = node.xpath("./left_operand/*")[0]
+    lhs_node = None
+    rhs_node = None
     # LHS
-    if (_text := lhs.text.strip()):
+    _node = node.xpath("./left_operand/*")[0]
+    if (_text := _node.text.strip()):
         text.append(_text)
     else:
-        result["lhs"] = lhs
+        lhs_node = _node
     # operator
-    op = node.xpath("./operator")[0]
-    text.append(op.text.strip())
+    _node = node.xpath("./operator")[0]
+    text.append(_node.text.strip())
+    _node = node.xpath("./right_operand/*")[0]
     # RHS
-    rhs = node.xpath("./right_operand/*")[0]
-    if (_text := rhs.text.strip()):
+    if (_text := _node.text.strip()):
         text.append(_text)
     else:
-        result["rhs"] = rhs
+        rhs_node = _node
 
     if field_expression:
         text = "".join(text)
@@ -90,34 +91,58 @@ def handle_lhs_op_rhs(node, parent_prefix="", field_expression=False):
         text = " ".join(text)
 
     connector = "└─ "
-    if (res := result.get('lhs')):
-        lines.extend(
-            xml_to_flowchart(res, parent_prefix, is_last=False, is_root=False)
-        )
-    if (res := result.get('rhs')):
+    child_prefix = parent_prefix + ("    ")
+    # lhs, op, rhs
+    if lhs_node is not None and rhs_node is not None:
+        lines += xml_to_flowchart(lhs_node, parent_prefix, is_last=False, is_root=False)
         connector = "├─ "
         lines.append(f"{parent_prefix}{connector}{text}")
-        lines.extend(
-            xml_to_flowchart(res, parent_prefix, is_last=True, is_root=False)
-        )
+        lines += xml_to_flowchart(rhs_node, parent_prefix, is_last=True, is_root=False)
+    # lhs, op+rhs
+    elif lhs_node is not None and not rhs_node:
+        _lines = xml_to_flowchart(lhs_node, parent_prefix, is_last=False, is_root=False)
+        lines += _lines
+        if len(_lines) > 1:
+            child_prefix = parent_prefix + ("    " * 2)
+        lines.append(f"{child_prefix}{connector}{text}")
+    # lhs+op, rhs
+    elif not lhs_node and rhs_node:
+        connector = "├─ "
+        lines.append(f"{parent_prefix}{connector}{text}")
+        lines += xml_to_flowchart(rhs_node, child_prefix, is_last=True, is_root=False)
+    # lhs+op+rhs
     else:
         lines.append(f"{parent_prefix}{connector}{text}")
 
     return lines
+
+def field_expression(node, parent_prefix="", level="full"):
+    if node.tag != "field_expression":
+        return []
+    return _handle_lhs_op_rhs(node, parent_prefix, field_expression=True)
+
+def binary_expression(node, parent_prefix="", level="full"):
+    if node.tag != "binary_expression":
+        return []
+    return _handle_lhs_op_rhs(node, parent_prefix)
 
 def xml_to_flowchart(node, parent_prefix="", is_last=False, is_root=True):
     """将XML节点转换为文本流程图"""
     lines = []
     node_tag = node.tag
 
+    if (_lines := field_expression(node, parent_prefix)):
+        lines += _lines
+        return lines
+    if (_lines := binary_expression(node, parent_prefix)):
+        lines += _lines
+        return lines
     # 新增文本内容处理
     node_text = node.text.strip() if node.text else ""
 
-    node_name = zh_tags.get(node_tag, node_tag)
     node_name = node_tag
     if node_text:
-        # node_name += f": {node_text}"
-        node_name = f"{node_text}"
+        node_name += f": {node_text}"
 
     if is_root:
         lines.append(f"[{node_name}]")
@@ -126,14 +151,6 @@ def xml_to_flowchart(node, parent_prefix="", is_last=False, is_root=True):
         connector = "└─ " if is_last else "├─ "
         lines.append(f"{parent_prefix}{connector}{node_name}")
         child_prefix = parent_prefix + ("    " if is_last else "│   ")
-
-    # 处理要折叠的节点，完全展开信息密度太低
-    if node_tag in ["binary_expression", "assignment_expression"]:
-        lines += handle_lhs_op_rhs(node, child_prefix)
-        return lines
-    elif node_tag in ["field_expression"]:
-        lines += handle_lhs_op_rhs(node, child_prefix, field_expression=True)
-        return lines
 
     children = list(node)
     for i, child in enumerate(children):
