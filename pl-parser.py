@@ -582,6 +582,8 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif (res := self.initializer_list(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.call_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
         return result
 
     def array_declarator(self, xml):
@@ -645,7 +647,7 @@ class CParser(BaseParser):
                 variables.append(res)
             # 初始化
             elif (res := self.init_declarator(child)):
-                variables.append({"variable": res})
+                variables.append({"variable": {child.tag: res}})
         if variables:
             result["variables"] = variables
         if primitive_type:
@@ -884,9 +886,6 @@ if __name__ == "__main__":
     # 可选：打印 AST 结构
     if args.ast:
         parser_instance.show_syntax_tree(detailed=True)
-
-    # 遍历并解析 AST
-    # parser_instance.walk(parser_instance.root_node)
 
     # 可选：输出结构化结果
     if args.json:
