@@ -65,6 +65,14 @@ zh_tags = {
 INDENT_LAST = "   "
 INDENT_CONT = "│  "
 
+SINGLE_NODES = [
+    "identifier",
+    "type_identifier",
+    "field_identifier",
+    "string_literal",
+    "number_literal",
+]
+
 CIRCLE_NUMBERS = ['➊', '➋', '➌', '➍', '➎', '➏', '➐', '➑', '➒', '➓']
 CIRCLE_EMOJIS = {
     "Red": "🔴",         # U+1F534 Red Circle
@@ -76,99 +84,56 @@ CIRCLE_EMOJIS = {
     "Brown": "🟤",       # U+1F7E4 Brown Circle
     "Black": "⚫️",       # U+26AB Black Circle
     "White": "⚪️",       # U+26AA White Circle
-    "Gray": "⚫️",        # 灰色使用与黑色相同符号（无独立灰色圆圈Emoji）
-    "Pink": "🌸"         # 粉色无专用圆圈，可用樱花替代（U+1F338）
 }
 
-def _handle_lhs_op_rhs(node, parent_prefix="", field_expression=False):
-    """处理左操作数、操作符和右操作数"""
+
+def _lhs_op_rhs(node, parent_prefix="", is_last=False, is_field=False):
     lines = []
-    text = []
-    lhs_node = None
-    rhs_node = None
-    # LHS
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    connector = "└─" if is_last else "├─"
+    text = ""
+    # 记录 text 添加的位置
+    text_index = 0
+    # left operand
     _node = node.xpath("./left_operand/*")[0]
-    if (_text := _node.text.strip()):
-        text.append(_text)
+    if _node.tag in SINGLE_NODES:
+        text += _node.text.strip()
     else:
-        lhs_node = _node
+        _lines = xml_to_flowchart(_node, child_prefix, is_last=False)
+        if len(_lines) == 1:
+            text += _lines[0]["text"]
+        else:
+            lines += _lines
+            text_index = len(lines) - 1
     # operator
     _node = node.xpath("./operator")[0]
-    text.append(_node.text.strip())
+    if is_field:
+        text += _node.text.strip()
+    else:
+        text += f" {_node.text.strip()} "
+    # right operand
     _node = node.xpath("./right_operand/*")[0]
-    # RHS
-    if (_text := _node.text.strip()):
-        text.append(_text)
+    if _node.tag in SINGLE_NODES:
+        text += _node.text.strip()
     else:
-        rhs_node = _node
-
-    if field_expression:
-        text = "".join(text)
-    else:
-        text = " ".join(text)
-
-    connector = "└─"
-    # lhs, op, rhs
-    if lhs_node is not None and rhs_node is not None:
-        lines += xml_to_flowchart(lhs_node, parent_prefix, is_last=False, is_root=False)
-        connector = "├─"
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
-        _lines = xml_to_flowchart(rhs_node, parent_prefix, is_last=True, is_root=False)
-        connector = "└─"
-        if len(_lines) == 1 and rhs_node.tag in ["binary_expression", "field_expression", "call_expression"]:
-            lines.append({"prefix": parent_prefix, "connector": connector, "text": _lines[0]["text"]})
+        _lines = xml_to_flowchart(_node, child_prefix, is_last=True)
+        if len(_lines) == 1:
+            text += _lines[0]["text"]
         else:
             lines += _lines
-    # lhs, op+rhs
-    elif lhs_node is not None:
-        _lines = xml_to_flowchart(lhs_node, parent_prefix, is_last=False, is_root=False)
-        if len(_lines) == 1 and lhs_node.tag in ["binary_expression", "field_expression", "call_expression"]:
-            if node.tag == "binary_expression" and lhs_node.tag == "field_expression":
-                text = _lines[0]["text"] + f" {text}"
-            else:
-                text = _lines[0]["text"] + text
-            lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
-        else:
-            lines += _lines
-            lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
-    # lhs+op, rhs
-    elif rhs_node is not None:
-        connector = "├─"
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
-        lines += xml_to_flowchart(rhs_node, parent_prefix, is_last=True, is_root=False)
-    # lhs+op+rhs
-    else:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
-
+    # 添加 text 到 lines
+    lines.insert(text_index, {"prefix": parent_prefix, "connector": connector, "text": text})
     return lines
 
 def field_expression(node, parent_prefix="", is_last=False):
-    lines = []
     if node.tag != "field_expression":
-        return lines
-    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    connector = "└─" if is_last else "├─"
-    _lines = _handle_lhs_op_rhs(node, child_prefix, field_expression=True)
-    if len(_lines) == 1:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": _lines[0]["text"]})
-    else:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": "─┐"})
-        lines += _lines
-    return lines
+        return []
+    return _lhs_op_rhs(node, parent_prefix, is_last, is_field=True)
 
 def binary_expression(node, parent_prefix="", is_last=False):
-    lines = []
     if node.tag != "binary_expression":
-        return lines
-    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    connector = "└─" if is_last else "├─"
-    _lines = _handle_lhs_op_rhs(node, child_prefix)
-    if len(_lines) == 1:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": _lines[0]["text"]})
-    else:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": "─┐"})
-        lines += _lines
-    return lines
+        return []
+    return _lhs_op_rhs(node, parent_prefix, is_last)
 
 def _to_line(prefix, connector, text):
     return {"prefix": prefix, "connector": connector, "text": text}
@@ -195,7 +160,7 @@ def call_expression(node, parent_prefix="", is_last=False):
             params[i] = _node.text.strip()
         elif _node.tag == "field_expression":
             _lines = xml_to_flowchart(_node, child_prefix, is_last=True, is_root=False)
-            params[i] = _lines[1]["text"]
+            params[i] = _lines[0]["text"]
         else:
             is_last_child = i == len(params) - 1
             _lines = xml_to_flowchart(_node, child_prefix, is_last=is_last_child)
@@ -234,6 +199,16 @@ def pointer_expression(node, parent_prefix="", is_last=False):
     else:
         lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
         lines += _lines
+    return lines
+
+def pointer_declarator(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "pointer_declarator":
+        return lines
+    connector = "└─" if is_last else "├─"
+    text = node.xpath("./asterisk")[0].text.strip()
+    text += node.xpath("./identifier")[0].text.strip()
+    lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
     return lines
 
 def subscript_expression(node, parent_prefix="", is_last=False):
@@ -276,14 +251,9 @@ def variable(node, parent_prefix="", is_last=False):
     return xml_to_flowchart(_node, parent_prefix, is_last=is_last, is_root=False)
 
 def init_declarator(node, parent_prefix="", is_last=False):
-    lines = []
     if node.tag != "init_declarator":
-        return lines
-    connector = "└─" if is_last else "├─"
-    lines.append({"prefix": parent_prefix, "connector": connector, "text": "─┐"})
-    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    lines += _handle_lhs_op_rhs(node, child_prefix)
-    return lines
+        return []
+    return _lhs_op_rhs(node, parent_prefix, is_last)
 
 def goto_statement(node, parent_prefix="", is_last=False):
     if node.tag != "goto_statement":
@@ -340,43 +310,26 @@ def xml_to_flowchart(node, parent_prefix="", is_last=False, is_root=False):
     lines = []
     node_tag = node.tag
 
-    if True:
-        if (_lines := field_expression(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := binary_expression(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := unary_expression(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := pointer_expression(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := call_expression(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := expression_statement(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := subscript_expression(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := variable(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := init_declarator(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := goto_statement(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := parameter(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
-        elif (_lines := return_type(node, parent_prefix, is_last)):
-            lines += _lines
-            return lines
+    # 使用字典映射处理函数
+    handlers = {
+        "field_expression": field_expression,
+        "binary_expression": binary_expression,
+        "unary_expression": unary_expression,
+        "pointer_expression": pointer_expression,
+        "pointer_declarator": pointer_declarator,
+        "call_expression": call_expression,
+        "expression_statement": expression_statement,
+        "subscript_expression": subscript_expression,
+        "variable": variable,
+        "init_declarator": init_declarator,
+        "goto_statement": goto_statement,
+        "parameter": parameter,
+        "return": return_type,
+    }
+
+    if handler := handlers.get(node_tag):
+        if _lines := handler(node, parent_prefix, is_last):
+            return _lines
 
     # 新增文本内容处理
     node_text = node.text.strip() if node.text else ""
