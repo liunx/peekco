@@ -138,7 +138,7 @@ def binary_expression(node, parent_prefix="", is_last=False):
 def _to_line(prefix, connector, text):
     return {"prefix": prefix, "connector": connector, "text": text}
 
-def call_expression(node, parent_prefix="", is_last=False):
+def call_expression2(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "call_expression":
         return lines
@@ -164,9 +164,31 @@ def call_expression(node, parent_prefix="", is_last=False):
         else:
             is_last_child = i == len(params) - 1
             _lines = xml_to_flowchart(_node, child_prefix, is_last=is_last_child)
-            _lines[1]["text"] = f"{params[i]} {_lines[1]['text']}"
+            _lines[0]["text"] = f"{params[i]} {_lines[0]['text']}"
             lines += _lines
     lines.insert(0, _to_line(parent_prefix, connector, f"{name}({', '.join(params)})"))
+    return lines
+
+def call_expression(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "call_expression":
+        return lines
+    name = node.xpath("./identifier")[0].text.strip()
+    _nodes = list(node.xpath("./argument_list/*"))
+    arguments = [CIRCLE_NUMBERS[i] for i in range(len(_nodes))]
+    for i, _node in enumerate(_nodes):
+        if _node.tag in SINGLE_NODES:
+            arguments[i] = _node.text.strip()
+        else:
+            is_last_child = i == len(_nodes) - 1
+            _lines = xml_to_flowchart(_node, parent_prefix, is_last=is_last_child)
+            if len(_lines) == 1:
+                arguments[i] = _lines[0]["text"]
+            else:
+                _lines[1]["text"] = f"{arguments[i]} {_lines[1]['text']}"
+                lines += _lines
+    connector = "└─" if is_last else "├─"
+    lines.insert(0, _to_line(parent_prefix, connector, f"{name}({', '.join(arguments)})"))
     return lines
 
 def unary_expression(node, parent_prefix="", is_last=False):
@@ -193,13 +215,22 @@ def pointer_expression(node, parent_prefix="", is_last=False):
     child_prefix = parent_prefix + (INDENT_LAST)
     text = node.xpath("./operator")[0].text.strip()
     _node = node.xpath("./operand/*")[0]
-    _lines = xml_to_flowchart(_node, child_prefix, is_last=True, is_root=False)
-    if len(_lines) == 2 and _node.tag in ["binary_expression", "field_expression", "subscript_expression"]:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": text + _lines[1]["text"]})
+    if _node.tag in SINGLE_NODES:
+        text += _node.text.strip()
     else:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
-        lines += _lines
+        _lines = xml_to_flowchart(_node, child_prefix, is_last=False)
+        if len(_lines) == 1:
+            text += _lines[0]["text"]
+        else:
+            lines += _lines
+    lines.insert(0, {"prefix": parent_prefix, "connector": connector, "text": text})
     return lines
+
+def assignment_expression(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "assignment_expression":
+        return lines
+    return _lhs_op_rhs(node, parent_prefix, is_last)
 
 def pointer_declarator(node, parent_prefix="", is_last=False):
     lines = []
@@ -262,6 +293,34 @@ def goto_statement(node, parent_prefix="", is_last=False):
     connector = "└─" if is_last else "├─"
     return [{"prefix": parent_prefix, "connector": connector, "text": f"goto {text}"}]
 
+def declaration(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "declaration":
+        return lines
+    types = []
+    # 获取类型信息
+    if (_node := node.xpath("./type_identifier")):
+        types.append(_node[0].text.strip())
+    elif (_node := node.xpath("./struct_specifier")):
+        types.append(_node[0].text.strip())
+    elif (_node := node.xpath("./primitive_type")):
+        types.append(_node[0].text.strip())
+    # 获取变量信息
+    _nodes = node.xpath("./variables/*")
+    variables = [CIRCLE_NUMBERS[i] for i in range(len(_nodes))]
+    for i, _node in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        _lines = xml_to_flowchart(_node, parent_prefix, is_last=is_last_child)
+        if len(_lines) == 1:
+            variables[i] = _lines[0]["text"]
+        else:
+            _lines[1]["text"] = f"{variables[i]} {_lines[1]['text']}"
+            lines += _lines
+    # 构造输出
+    connector = "└─" if is_last else "├─"
+    lines.insert(0, _to_line(parent_prefix, connector, f"{', '.join(types)} {', '.join(variables)}"))
+    return lines
+
 def parameter(node, parent_prefix="", is_last=False):
     if node.tag != "parameter":
         return []
@@ -305,6 +364,11 @@ def return_type(node, parent_prefix="", is_last=False):
     lines.append({"prefix": child_prefix, "connector": connector, "text": text})
     return lines
 
+def single_node(node, parent_prefix="", is_last=False):
+    if node.tag in SINGLE_NODES:
+        connector = "└─" if is_last else "├─"
+        return [{"prefix": parent_prefix, "connector": connector, "text": node.text.strip()}]
+
 def xml_to_flowchart(node, parent_prefix="", is_last=False, is_root=False):
     """将XML节点转换为文本流程图"""
     lines = []
@@ -318,13 +382,16 @@ def xml_to_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "pointer_expression": pointer_expression,
         "pointer_declarator": pointer_declarator,
         "call_expression": call_expression,
+        "assignment_expression": assignment_expression,
         "expression_statement": expression_statement,
         "subscript_expression": subscript_expression,
+        "declaration": declaration,
         "variable": variable,
         "init_declarator": init_declarator,
         "goto_statement": goto_statement,
         "parameter": parameter,
         "return": return_type,
+        "identifier": single_node,
     }
 
     if handler := handlers.get(node_tag):
