@@ -350,6 +350,8 @@ class CParser(BaseParser):
                 result = {child.tag: res}
             elif (res := self.for_statement(child)):
                 result = {child.tag: res}
+            elif (res := self.return_statement(child)):
+                result = {child.tag: res}
         return result
 
     def call_expression(self, xml):
@@ -752,6 +754,40 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif (res := self.for_statement(child)):
                 result.append({child.tag: res})
+            elif (res := self.labeled_statement(child)):
+                result.append({child.tag: res["label"]})
+                result.append(res["statement"])
+            elif (res := self.return_statement(child)):
+                result.append({child.tag: res})
+        return result
+
+    def labeled_statement(self, xml):
+        if xml.tag != "labeled_statement":
+            return
+        label, _, statement = [child for child in xml.getchildren()]
+        result = {}
+        result["label"] = self._text(label)
+        if (res := self.expression_statement(statement)):
+            result["statement"] = res
+        elif (res := self.if_statement(statement)):
+            result["statement"] = {statement.tag: res}
+        return result
+
+    def return_statement(self, xml):
+        if xml.tag != "return_statement":
+            return
+        _, statement, _ = [child for child in xml.getchildren()]
+        result = {}
+        if statement.tag in ["true", "false"]:
+            result["bool_type"] = statement.tag
+        elif (res := self.identifier(statement)):
+            result[statement.tag] = res
+        elif (res := self.number_literal(statement)):
+            result[statement.tag] = res
+        elif (res := self.call_expression(statement)):
+            result[statement.tag] = res
+        elif (res := self.expression_statement(statement)):
+            result[statement.tag] = res
         return result
 
     def goto_statement(self, xml):
