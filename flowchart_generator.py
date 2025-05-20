@@ -49,7 +49,7 @@ def generate_flowchart(data, parent_prefix="", is_last=False, is_root=False):
 
 zh_tags = {
     "argument_list": "参数列表",
-    "condition": "满足以下条件",
+    "condition": "满足条件",
     "call_expression": "调用函数",
     "declaration": "变量声明",
     "variables": "变量列表",
@@ -57,9 +57,11 @@ zh_tags = {
     "parameters": "参数列表",
     "parameter": "参数",
     "if_statement": "如果",
+    "elseif_clause": "否则",
     "assignment_expression": "赋值表达式",
     "statement": "执行代码",
     "field_expression": "成员访问",
+    "labeled_statement": "跳转点",
 }
 
 INDENT_LAST = "   "
@@ -137,37 +139,6 @@ def binary_expression(node, parent_prefix="", is_last=False):
 
 def _to_line(prefix, connector, text):
     return {"prefix": prefix, "connector": connector, "text": text}
-
-def call_expression2(node, parent_prefix="", is_last=False):
-    lines = []
-    if node.tag != "call_expression":
-        return lines
-    name = node.xpath("./identifier")[0].text.strip()
-    # 获取属性，用于调整输出形式
-    is_skip = node.attrib.get("skip", "false") == "true"
-    if is_skip:
-        connector = "└─" if is_last else "├─"
-        name = node.xpath("./identifier")[0].text.strip()
-        lines.append({ "prefix": parent_prefix, "connector": connector, "text": f"skip {name}()..."})
-        return lines
-    is_expand = node.attrib.get("expand", "false") == "true"
-    _nodes = list(node.xpath("./argument_list/*"))
-    params = [CIRCLE_NUMBERS[i] for i in range(len(_nodes))]
-    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    connector = "└─" if is_last else "├─"
-    for i, _node in enumerate(_nodes):
-        if _node.tag == "identifier":
-            params[i] = _node.text.strip()
-        elif _node.tag == "field_expression":
-            _lines = xml_to_flowchart(_node, child_prefix, is_last=True, is_root=False)
-            params[i] = _lines[0]["text"]
-        else:
-            is_last_child = i == len(params) - 1
-            _lines = xml_to_flowchart(_node, child_prefix, is_last=is_last_child)
-            _lines[0]["text"] = f"{params[i]} {_lines[0]['text']}"
-            lines += _lines
-    lines.insert(0, _to_line(parent_prefix, connector, f"{name}({', '.join(params)})"))
-    return lines
 
 def call_expression(node, parent_prefix="", is_last=False):
     lines = []
@@ -401,7 +372,7 @@ def xml_to_flowchart(node, parent_prefix="", is_last=False, is_root=False):
     # 新增文本内容处理
     node_text = node.text.strip() if node.text else ""
 
-    node_name = node_tag
+    node_name = zh_tags.get(node_tag, node_tag)
     if node_text:
         node_name += f": {node_text}"
 
