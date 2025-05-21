@@ -57,11 +57,12 @@ zh_tags = {
     "parameters": "参数列表",
     "parameter": "参数",
     "if_statement": "如果",
-    "elseif_clause": "否则",
+    "elseif_clause": "或者",
     "assignment_expression": "赋值表达式",
     "statement": "执行代码",
     "field_expression": "成员访问",
     "labeled_statement": "跳转点",
+    "return_type": "返回类型",
 }
 
 INDENT_LAST = "   "
@@ -316,7 +317,7 @@ def parameter(node, parent_prefix="", is_last=False):
     return lines
 
 def return_type(node, parent_prefix="", is_last=False):
-    if node.tag != "return":
+    if node.tag != "return_type":
         return []
     lines = []
     text = []
@@ -329,7 +330,8 @@ def return_type(node, parent_prefix="", is_last=False):
     text = " ".join(text)
 
     connector = "└─" if is_last else "├─"
-    lines.append({"prefix": parent_prefix, "connector": connector, "text": node.tag})
+    node_tag = zh_tags.get(node.tag, node.tag)
+    lines.append({"prefix": parent_prefix, "connector": connector, "text": node_tag})
     child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     connector = "└─"
     lines.append({"prefix": child_prefix, "connector": connector, "text": text})
@@ -361,7 +363,7 @@ def xml_to_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "init_declarator": init_declarator,
         "goto_statement": goto_statement,
         "parameter": parameter,
-        "return": return_type,
+        "return_type": return_type,
         "identifier": single_node,
     }
 

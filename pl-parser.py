@@ -847,7 +847,7 @@ class CParser(BaseParser):
             return_dict["storage_class_specifier"] = " ".join(storage_class_specifier)
         if type_identifier:
             return_dict["type_identifier"] = " ".join(type_identifier)
-        header["return"] = return_dict
+        header["return_type"] = return_dict
         result["header"] = header
         return result
 
