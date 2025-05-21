@@ -85,6 +85,11 @@ class CParser(BaseParser):
             return self._text(xml)
         return None
 
+    def sized_type_specifier(self, xml):
+        if xml.tag == "sized_type_specifier":
+            return self._text(xml)
+        return None
+
     def null_identifier(self, xml):
         if xml.tag == "null":
             return self._text(xml)
@@ -94,7 +99,12 @@ class CParser(BaseParser):
         if xml.tag != "binary_expression":
             return None
         result = {}
-        left_operand, op, right_operand = [child for child in xml.getchildren()]
+        # 过滤掉注释
+        _nodes = []
+        for child in xml.getchildren():
+            if child.tag != "comment":
+                _nodes.append(child)
+        left_operand, op, right_operand = _nodes
         # 左值
         if (text := self.field_expression(left_operand)):
             result["left_operand"] = {left_operand.tag: text}
@@ -160,6 +170,11 @@ class CParser(BaseParser):
         left_operand, op, right_operand = [child for child in xml.getchildren()]
         if (text := self.identifier(left_operand)):
             result["left_operand"] = {left_operand.tag: text}
+        elif (res := self.field_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        else:
+            print(f"Unhandled node: {left_operand.tag}")
+            raise ValueError
         result["operator"] = self._text(op)
         if (text := self.identifier(right_operand)):
             result["right_operand"] = {right_operand.tag: text}
@@ -167,8 +182,15 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: text}
         elif (text := self.string_literal(right_operand)):
             result["right_operand"] = {right_operand.tag: text}
+        elif (res := self.field_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
+        elif (res := self.call_expression(right_operand)):
+            result["right_operand"] = {right_operand.tag: res}
         elif (res := self.conditional_expresstion(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
+        else:
+            print(f"Unhandled node: {right_operand.tag}")
+            raise ValueError
         return result
 
     def update_expression(self, xml):
@@ -202,6 +224,8 @@ class CParser(BaseParser):
             elif (res := self.for_statement(child)):
                 result = {child.tag: res}
             elif (res := self.return_statement(child)):
+                result = {child.tag: res}
+            elif (res := self.update_expression(child)):
                 result = {child.tag: res}
         return result
 
@@ -319,7 +343,7 @@ class CParser(BaseParser):
         for child in xml.getchildren():
             if (text := self.identifier(child)):
                 result.append({child.tag: text})
-            if (text := self.number_literal(child)):
+            elif (text := self.number_literal(child)):
                 result.append({child.tag: text})
             elif (text := self.string_literal(child)):
                 result.append({child.tag: text})
@@ -333,6 +357,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif (res := self.pointer_expression(child)):
                 result.append({child.tag: res})
+            elif (res := self.error_expression(child)):
+                result.append(res)
         return result
 
     def parameter_declaration(self, xml):
@@ -479,6 +505,7 @@ class CParser(BaseParser):
         primitive_type = []
         storage_class_specifier = []
         type_identifier = []
+        sized_type_specifier = []
         for child in xml.getchildren():
             # 变量名
             if (text := self.identifier(child)):
@@ -489,6 +516,8 @@ class CParser(BaseParser):
             # 存储类型
             elif (text := self.storage_class_specifier(child)):
                 storage_class_specifier.append(text)
+            elif (text := self.sized_type_specifier(child)):
+                sized_type_specifier.append(text)
             # 自定义类型
             elif (text := self.type_identifier(child)):
                 type_identifier.append(text)
@@ -512,6 +541,8 @@ class CParser(BaseParser):
             result["storage_class_specifier"] = " ".join(storage_class_specifier)
         if type_identifier:
             result["type_identifier"] = " ".join(type_identifier)
+        if sized_type_specifier:
+            result["sized_type_specifier"] = " ".join(sized_type_specifier)
         return result
 
     def if_statement(self, xml):
@@ -538,6 +569,8 @@ class CParser(BaseParser):
                 else:
                     result[child.tag] = res
             elif (res := self.for_statement(child)):
+                statement.append({child.tag: res})
+            elif (res := self.return_statement(child)):
                 statement.append({child.tag: res})
         if statement:
             result["statement"] = statement
@@ -613,6 +646,8 @@ class CParser(BaseParser):
                 result.append(res["statement"])
             elif (res := self.return_statement(child)):
                 result.append({child.tag: res})
+            elif (res := self.expression_statement(child)):
+                result.append({child.tag: res})
         return result
 
     def labeled_statement(self, xml):
@@ -630,10 +665,13 @@ class CParser(BaseParser):
     def return_statement(self, xml):
         if xml.tag != "return_statement":
             return
-        _, statement, _ = [child for child in xml.getchildren()]
+        _nodes = [child for child in xml.getchildren()]
+        statement = _nodes[1]
         result = {}
         if statement.tag in ["true", "false"]:
             result["bool_type"] = statement.tag
+        elif statement.tag == "semicolon":
+            result[statement.tag] = ""
         elif (res := self.identifier(statement)):
             result[statement.tag] = res
         elif (res := self.number_literal(statement)):
@@ -703,6 +741,18 @@ class CParser(BaseParser):
             return_dict["type_identifier"] = " ".join(type_identifier)
         header["return_type"] = return_dict
         result["function_head"] = header
+        return result
+
+    def error_expression(self, xml):
+        if xml.tag != "ERROR":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            if (text := self.identifier(child)):
+                result[child.tag] = text
+            else:
+                print(f"Unhandled node: {child.tag}")
+                raise ValueError
         return result
 
     def parse(self):

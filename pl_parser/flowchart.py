@@ -280,6 +280,18 @@ def update_expression(node, parent_prefix="", is_last=False):
     return lines
 
 
+def parenthesized_expression(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "parenthesized_expression":
+        return lines
+    _node = node.xpath("./*")[0]
+    # 括号不能省，便于后续解析
+    lines = xml2_flowchart(_node, parent_prefix, is_last=is_last)
+    if len(lines) == 1:
+        lines[0]["text"] = f"({lines[0]['text']})"
+    return lines
+
+
 def expression_statement(node, parent_prefix="", is_last=False):
     if node.tag != "expression_statement":
         return []
@@ -330,6 +342,8 @@ def declaration(node, parent_prefix="", is_last=False):
     types = []
     # 获取类型信息
     if _node := node.xpath("./type_identifier"):
+        types.append(_node[0].text.strip())
+    elif _node := node.xpath("./sized_type_specifier"):
         types.append(_node[0].text.strip())
     elif _node := node.xpath("./struct_specifier"):
         types.append(_node[0].text.strip())
@@ -412,6 +426,8 @@ def return_statement(node, parent_prefix="", is_last=False):
         text += _node.text.strip()
     elif _node.tag == "bool_type":
         text += _node.text.strip()
+    elif _node.tag == "semicolon":
+        text += _node.text.strip()
     else:
         _lines = xml2_flowchart(_node, parent_prefix)
         if len(_lines) == 1:
@@ -462,6 +478,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "for_statement": for_statement,
         "subscript_expression": subscript_expression,
         "update_expression": update_expression,
+        "parenthesized_expression": parenthesized_expression,
         "declaration": declaration,
         "variable": variable,
         "init_declarator": init_declarator,
