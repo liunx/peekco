@@ -140,6 +140,13 @@ class BaseParser:
             "->": "right_operand_arrow",
             # 省略号
             "...": "ellipsis",
+            # 宏定义
+            "#define": "define",
+            "#ifdef": "ifdef",
+            "#ifndef": "ifndef",
+            "#endif": "endif",
+            "#include": "include",
+            "#undef": "undef",
             # python 特有的
             "is not": "is_not",
             "not in": "not_in",

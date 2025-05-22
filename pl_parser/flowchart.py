@@ -12,7 +12,7 @@ zh_tags = {
     "declaration": "变量声明",
     "variables": "变量列表",
     "variable": "变量",
-    "parameters": "参数列表",
+    "parameter_list": "参数列表",
     "parameter": "参数",
     "if_statement": "如果",
     "elseif_clause": "或者",
@@ -34,6 +34,7 @@ SINGLE_NODES = [
     "field_identifier",
     "string_literal",
     "number_literal",
+    "null",
 ]
 
 CIRCLE_NUMBERS = ["➊", "➋", "➌", "➍", "➎", "➏", "➐", "➑", "➒", "➓"]
@@ -111,14 +112,23 @@ def call_expression(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "call_expression":
         return lines
-    name = node.xpath("./identifier")[0].text.strip()
-    _nodes = list(node.xpath("./argument_list/*"))
-    arguments = [CIRCLE_NUMBERS[i] for i in range(len(_nodes))]
-    for i, _node in enumerate(_nodes):
+    _nodes = [child for child in node.getchildren()]
+    argument_nodes = []
+    name_node = _nodes[0]
+    if len(_nodes) > 1:
+        argument_nodes = _nodes[1]
+    if name_node.tag in SINGLE_NODES:
+        name = name_node.text.strip()
+    else:
+        _lines = xml2_flowchart(name_node, parent_prefix)
+        if len(_lines) == 1:
+            name = _lines[0]["text"]
+    arguments = [CIRCLE_NUMBERS[i] for i in range(len(argument_nodes))]
+    for i, _node in enumerate(argument_nodes):
         if _node.tag in SINGLE_NODES:
             arguments[i] = _node.text.strip()
         else:
-            is_last_child = i == len(_nodes) - 1
+            is_last_child = i == len(argument_nodes) - 1
             _lines = xml2_flowchart(_node, parent_prefix, is_last=is_last_child)
             if len(_lines) == 1:
                 arguments[i] = _lines[0]["text"]
@@ -314,6 +324,30 @@ def for_statement(node, parent_prefix="", is_last=False):
     return lines
 
 
+def if_statement(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "if_statement":
+        return lines
+    # if 条件
+    _node = node.xpath("./condition/*")[0]
+    _lines = xml2_flowchart(_node, parent_prefix, is_last=False)
+    # 不满足单行合并的条件，就跳过
+    if len(_lines) > 1:
+        return lines
+    node_tag = zh_tags.get(node.tag, node.tag)
+    text = f"{node_tag}: {_lines[0]["text"]}"
+    connector = "└─" if is_last else "├─"
+    lines.append(_to_line(parent_prefix, connector, text))
+    # if statement
+    _node = node.xpath("./statement")[0]
+    _nodes = list(_node.getchildren())
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    for i, child in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        lines += xml2_flowchart(child, child_prefix, is_last=is_last_child)
+    return lines
+
+
 def variable(node, parent_prefix="", is_last=False):
     if node.tag != "variable":
         return []
@@ -341,13 +375,17 @@ def declaration(node, parent_prefix="", is_last=False):
         return lines
     types = []
     # 获取类型信息
+    if _node := node.xpath("./type_qualifier"):
+        types.append(_node[0].text.strip())
+    if _node := node.xpath("./type_specifier"):
+        types.append(_node[0].text.strip())
     if _node := node.xpath("./type_identifier"):
         types.append(_node[0].text.strip())
-    elif _node := node.xpath("./sized_type_specifier"):
+    if _node := node.xpath("./sized_type_specifier"):
         types.append(_node[0].text.strip())
-    elif _node := node.xpath("./struct_specifier"):
+    if _node := node.xpath("./struct_specifier"):
         types.append(_node[0].text.strip())
-    elif _node := node.xpath("./primitive_type"):
+    if _node := node.xpath("./primitive_type"):
         types.append(_node[0].text.strip())
     # 获取变量信息
     _nodes = node.xpath("./variables/*")
@@ -362,12 +400,34 @@ def declaration(node, parent_prefix="", is_last=False):
             lines += _lines
     # 构造输出
     connector = "└─" if is_last else "├─"
-    lines.insert(
-        0,
-        _to_line(
-            parent_prefix, connector, f"{', '.join(types)} {', '.join(variables)}"
-        ),
-    )
+    node_tag = zh_tags.get(node.tag, node.tag)
+    if len(lines) > 0:
+        lines.insert(0, _to_line( parent_prefix, connector, node_tag))
+    else:
+        text = f"{node_tag}: " + " ".join(types) + " " + ", ".join(variables)
+        lines.append(_to_line( parent_prefix, connector, text))
+    return lines
+
+
+def parameter_list(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "parameter_list":
+        return lines
+    _nodes = [child for child in node.getchildren()]
+    parameters = [CIRCLE_NUMBERS[i] for i in range(len(_nodes))]
+    for i, _node in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        child_prefix = parent_prefix + (INDENT_LAST if is_last_child else INDENT_CONT)
+        _lines = xml2_flowchart(_node, child_prefix, is_last=is_last_child)
+        if len(_lines) == 1:
+            parameters[i] = _lines[0]["text"]
+        else:
+            _lines[1]["text"] = f"{parameters[i]} {_lines[1]['text']}"
+            lines += _lines
+    connector = "└─" if is_last else "├─"
+    node_tag = zh_tags.get(node.tag, node.tag)
+    text = f"{node_tag}: " + ", ".join(parameters)
+    lines.insert(0, {"prefix": parent_prefix, "connector": connector, "text": text})
     return lines
 
 
@@ -410,10 +470,8 @@ def return_type(node, parent_prefix="", is_last=False):
 
     connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
-    lines.append({"prefix": parent_prefix, "connector": connector, "text": node_tag})
-    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    connector = "└─"
-    lines.append({"prefix": child_prefix, "connector": connector, "text": text})
+    text = f"{node_tag}: {text}"
+    lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
     return lines
 
 
@@ -483,9 +541,11 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "variable": variable,
         "init_declarator": init_declarator,
         "goto_statement": goto_statement,
+        "parameter_list": parameter_list,
         "parameter": parameter,
         "return_type": return_type,
         "return_statement": return_statement,
+        "if_statement": if_statement,
         "identifier": single_node,
     }
 
