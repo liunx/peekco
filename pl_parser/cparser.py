@@ -95,6 +95,11 @@ class CParser(BaseParser):
             return self._text(xml)
         return None
 
+    def break_statement(self, xml):
+        if xml.tag == "break_statement":
+            return "break"
+        return None
+
     def binary_expression(self, xml):
         if xml.tag != "binary_expression":
             return None
@@ -229,20 +234,35 @@ class CParser(BaseParser):
     def expression_statement(self, xml):
         if xml.tag != "expression_statement":
             return None
+        # 使用字典映射处理不同类型的表达式
+        handlers = {
+            'call_expression': self.call_expression,
+            'assignment_expression': self.assignment_expression,
+            'goto_statement': self.goto_statement,
+            'for_statement': self.for_statement,
+            'return_statement': self.return_statement,
+            'update_expression': self.update_expression,
+            'break_statement': self.break_statement
+        }
+        # 处理子节点
+        _nodes = list(xml.getchildren())
         result = None
-        for child in xml.getchildren():
-            if (res := self.call_expression(child)):
-                result = {child.tag: res}
-            elif (res := self.assignment_expression(child)):
-                result = {child.tag: res}
-            elif (res := self.goto_statement(child)):
-                result = {child.tag: res}
-            elif (res := self.for_statement(child)):
-                result = {child.tag: res}
-            elif (res := self.return_statement(child)):
-                result = {child.tag: res}
-            elif (res := self.update_expression(child)):
-                result = {child.tag: res}
+        for child in _nodes:
+            if handler := handlers.get(child.tag):
+                if res := handler(child):
+                    result = {child.tag: res}
+                    break
+        # 处理无分号后跟代码块的情况
+        last_node = _nodes[-1]
+        if last_node.tag == "semicolon" and not self._text(last_node):
+            next_node = xml.getnext()
+            if res := self.compound_statement(next_node):
+                next_node.attrib["skip"] = "true"
+                return {"iterate_macro": {
+                    "iterate_macro_head": result,
+                    "iterate_macro_body": res
+                }}
+            raise ValueError(f"Unhandled node: {next_node.tag}")
         return result
 
     def call_expression(self, xml):
@@ -595,6 +615,8 @@ class CParser(BaseParser):
                 statement.append({child.tag: res})
             elif (res := self.return_statement(child)):
                 statement.append({child.tag: res})
+            elif (res := self.break_statement(child)):
+                statement.append({child.tag: res})
         if statement:
             result["statement"] = statement
         return result
@@ -612,6 +634,8 @@ class CParser(BaseParser):
             # else-if 子句
             elif (res := self.if_statement(child)):
                 result["elseif_clause"] = res
+            elif (res := self.goto_statement(child)):
+                statement.append({child.tag: res})
         if statement:
             result["statement"] = statement
         return result
@@ -672,6 +696,11 @@ class CParser(BaseParser):
             elif (res := self.expression_statement(child)):
                 result.append({child.tag: res})
             elif (res := self.preproc_ifdef(child)):
+                result.append({child.tag: res})
+            elif (res := self.compound_statement(child)):
+                if not child.attrib.get("skip"):
+                    result.append({child.tag: res})
+            elif (res := self.break_statement(child)):
                 result.append({child.tag: res})
         return result
 

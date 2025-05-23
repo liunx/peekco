@@ -16,6 +16,7 @@ zh_tags = {
     "parameter": "参数",
     "if_statement": "如果",
     "elseif_clause": "或者",
+    "else_clause": "否则",
     "for_statement": "循环",
     "for_condition": "循环条件",
     "assignment_expression": "赋值表达式",
@@ -23,6 +24,9 @@ zh_tags = {
     "field_expression": "成员访问",
     "labeled_statement": "跳转点",
     "return_type": "返回类型",
+    "iterate_macro": "迭代宏函数",
+    "iterate_macro_head": "迭代宏函数头",
+    "iterate_macro_body": "迭代宏函数体",
 }
 
 INDENT_LAST = "   "
@@ -35,6 +39,7 @@ SINGLE_NODES = [
     "string_literal",
     "number_literal",
     "null",
+    "break_statement",
 ]
 
 CIRCLE_NUMBERS = ["➊", "➋", "➌", "➍", "➎", "➏", "➐", "➑", "➒", "➓"]
@@ -547,6 +552,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "return_statement": return_statement,
         "if_statement": if_statement,
         "identifier": single_node,
+        "break_statement": single_node,
     }
 
     if handler := handlers.get(node_tag):
