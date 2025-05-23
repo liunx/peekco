@@ -7,7 +7,10 @@ zh_tags = {
     "function_body": "函数体",
     "function_name": "函数名",
     "argument_list": "参数列表",
-    "condition": "满足条件",
+    "condition": "条件",
+    "conditional_expression": "三元表达式",
+    "true_expr": "真值表达式",
+    "false_expr": "假值表达式",
     "call_expression": "调用函数",
     "declaration": "变量声明",
     "variables": "变量列表",
@@ -37,11 +40,17 @@ INDENT_CONT = "│  "
 SINGLE_NODES = [
     "identifier",
     "type_identifier",
+    "type_qualifier",
     "field_identifier",
+    "struct_specifier",
+    "enum_specifier",
+    "abstract_pointer_declarator",
     "string_literal",
     "number_literal",
     "null",
+    "bool_identifier",
     "break_statement",
+    "continue_statement",
 ]
 
 CIRCLE_NUMBERS = ["➊", "➋", "➌", "➍", "➎", "➏", "➐", "➑", "➒", "➓"]
@@ -235,46 +244,49 @@ def subscript_expression(node, parent_prefix="", is_last=False):
     )
     return lines
 
+
 def conditional_expression(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "conditional_expression":
         return lines
-    text = ""
-    # 条件
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    # condition
+    text_cond = ""
     _node = node.xpath("./condition/*")[0]
     if _node.tag in SINGLE_NODES:
-        text += f"{_node.text.strip()} ? "
+        text_cond += f"{_node.text.strip()}"
     else:
-        _lines = xml2_flowchart(_node, parent_prefix)
+        _lines = xml2_flowchart(_node, child_prefix)
         if len(_lines) == 1:
-            text += f"{_lines[0]["text"]} ? "
+            text_cond += f"{_lines[0]["text"]}"
         else:
-            lines += _lines
-    # true 表达式
+            return lines
+    # true expr
+    text_true = ""
     _node = node.xpath("./true_expr/*")[0]
     if _node.tag in SINGLE_NODES:
-        text += f"{_node.text.strip()} : "
+        text_true += f"{_node.text.strip()}"
     else:
         _lines = xml2_flowchart(_node, parent_prefix)
         if len(_lines) == 1:
-            text += f"{_lines[0]["text"]} : "
+            text_true += f"{_lines[0]["text"]}"
         else:
-            lines += _lines
-    # false 表达式
+            return lines
+    # false expr
+    text_false = ""
     _node = node.xpath("./false_expr/*")[0]
     if _node.tag in SINGLE_NODES:
-        text += _node.text.strip()
+        text_false += f"{_node.text.strip()}"
     else:
-        _lines = xml2_flowchart(_node, parent_prefix, is_last=True)
+        _lines = xml2_flowchart(_node, parent_prefix)
         if len(_lines) == 1:
-            text += _lines[0]["text"]
+            text_false += f"{_lines[0]["text"]}"
         else:
-            lines += _lines
-    # child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+            return lines
+    # merge to single line
+    text = f"{text_cond} ? {text_true} : {text_false}"
     connector = "└─" if is_last else "├─"
-    if len(lines) == 0:
-        lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
-    return lines
+    return [_to_line(parent_prefix, connector, text)]
 
 
 def update_expression(node, parent_prefix="", is_last=False):
@@ -308,6 +320,30 @@ def parenthesized_expression(node, parent_prefix="", is_last=False):
     lines = xml2_flowchart(_node, parent_prefix, is_last=is_last)
     if len(lines) == 1:
         lines[0]["text"] = f"({lines[0]['text']})"
+    return lines
+
+
+def cast_expression(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag!= "cast_expression":
+        return lines
+    _nodes = list(node.getchildren())
+    type_descriptor, operand = _nodes
+    types = []
+    for child in type_descriptor.getchildren():
+        if child.tag in SINGLE_NODES:
+            types.append(child.text.strip())
+    text = ""
+    if operand.tag in SINGLE_NODES:
+        text = operand.text.strip()
+    else:
+        _lines = xml2_flowchart(operand, parent_prefix)
+        if len(_lines) == 1:
+            text = _lines[0]["text"]
+        else:
+            return lines
+    connector = "└─" if is_last else "├─"
+    lines.append(_to_line(parent_prefix, connector, f"({' '.join(types)}) {text}"))
     return lines
 
 
@@ -386,6 +422,52 @@ def init_declarator(node, parent_prefix="", is_last=False):
     return _lhs_op_rhs(node, parent_prefix, is_last)
 
 
+def initializer_list(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "initializer_list":
+        return lines
+    _nodes = list(node.getchildren())
+    text = []
+    for i, child in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        _lines = xml2_flowchart(child, parent_prefix, is_last=is_last_child)
+        if len(_lines) > 1:
+            return []
+        text.append(_lines[0]["text"])
+    connector = "└─" if is_last else "├─"
+    lines.append(_to_line(parent_prefix, connector, f"{{ {", ".join(text)} }}"))
+    return lines
+
+
+def initializer_pair(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "initializer_pair":
+        return lines
+    text = []
+    _node = node.xpath("./left_operand")[0]
+    text.append(_node.text.strip())
+    _node = node.xpath("./operator")[0]
+    text.append(_node.text.strip())
+    _node = node.xpath("./right_operand/*")[0]
+    if _node.tag in SINGLE_NODES:
+        text.append(_node.text.strip())
+    else:
+        child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+        _lines = xml2_flowchart(_node, child_prefix, is_last=False)
+        if len(_lines) == 1:
+            text.append(_lines[0]["text"])
+        else:
+            lines += _lines
+    connector = "└─" if is_last else "├─"
+    if len(lines) > 0:
+        text = " ".join(text)
+        lines.insert(0, _to_line(child_prefix, connector, text))
+        lines.insert(0, _to_line(parent_prefix, connector, node.tag))
+    else:
+        lines.append(_to_line(parent_prefix, connector, " ".join(text)))
+    return lines
+
+
 def goto_statement(node, parent_prefix="", is_last=False):
     if node.tag != "goto_statement":
         return []
@@ -410,26 +492,33 @@ def declaration(node, parent_prefix="", is_last=False):
         types.append(_node[0].text.strip())
     if _node := node.xpath("./struct_specifier"):
         types.append(_node[0].text.strip())
+    if _node := node.xpath("./enum_specifier"):
+        types.append(_node[0].text.strip())
     if _node := node.xpath("./primitive_type"):
         types.append(_node[0].text.strip())
     # 获取变量信息
     _nodes = node.xpath("./variables/*")
-    variables = [CIRCLE_NUMBERS[i] for i in range(len(_nodes))]
+    text = []
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     for i, _node in enumerate(_nodes):
         is_last_child = i == len(_nodes) - 1
-        _lines = xml2_flowchart(_node, parent_prefix, is_last=is_last_child)
+        connector = "└─" if is_last_child else "├─"
+        _lines = xml2_flowchart(_node, child_prefix, is_last=is_last_child)
         if len(_lines) == 1:
-            variables[i] = _lines[0]["text"]
+            text.append(_lines[0]["text"])
         else:
-            _lines[1]["text"] = f"{variables[i]} {_lines[1]['text']}"
+            if len(text) > 0:
+                lines.append(_to_line(child_prefix, connector, ", ".join(text)))
+                text = []
             lines += _lines
     # 构造输出
     connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
     if len(lines) > 0:
-        lines.insert(0, _to_line( parent_prefix, connector, node_tag))
+        text = f"{node_tag}: " + " ".join(types)
+        lines.insert(0, _to_line(parent_prefix, connector, text))
     else:
-        text = f"{node_tag}: " + " ".join(types) + " " + ", ".join(variables)
+        text = f"{node_tag}: " + " ".join(types) + " " + ", ".join(text)
         lines.append(_to_line( parent_prefix, connector, text))
     return lines
 
@@ -468,6 +557,8 @@ def parameter(node, parent_prefix="", is_last=False):
     if _node := node.xpath("./struct_specifier"):
         text.append(_node[0].text.strip())
     if _node := node.xpath("./primitive_type"):
+        text.append(_node[0].text.strip())
+    if _node := node.xpath("./sized_type_specifier"):
         text.append(_node[0].text.strip())
     if _node := node.xpath("./identifier"):
         text.append(_node[0].text.strip())
@@ -600,6 +691,9 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "subscript_expression": subscript_expression,
         "update_expression": update_expression,
         "parenthesized_expression": parenthesized_expression,
+        "cast_expression": cast_expression,
+        "initializer_list": initializer_list,
+        "initializer_pair": initializer_pair,
         "declaration": declaration,
         "variable": variable,
         "init_declarator": init_declarator,
@@ -612,6 +706,9 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "else_clause": else_clause,
         "identifier": single_node,
         "break_statement": single_node,
+        "continue_statement": single_node,
+        "null": single_node,
+        "bool_identifier": single_node,
         "preproc_if": preproc_if,
         "preproc_ifdef": preproc_ifdef,
     }

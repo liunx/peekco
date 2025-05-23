@@ -23,6 +23,11 @@ class CParser(BaseParser):
                 result = f"struct {text}"
         return result
 
+    def enum_specifier(self, xml):
+        if xml.tag!= "enum_specifier":
+            return None
+        return self._text(xml)
+
     def pointer_declarator(self, xml):
         if xml.tag != "pointer_declarator":
             return None
@@ -95,9 +100,18 @@ class CParser(BaseParser):
             return self._text(xml)
         return None
 
+    def bool_identifier(self, xml):
+        if xml.tag in ["true", "false"]:
+            return self._text(xml)
+
     def break_statement(self, xml):
         if xml.tag == "break_statement":
             return "break"
+        return None
+
+    def continue_statement(self, xml):
+        if xml.tag == "continue_statement":
+            return "continue"
         return None
 
     def binary_expression(self, xml):
@@ -127,8 +141,12 @@ class CParser(BaseParser):
             result["left_operand"] = {left_operand.tag: res}
         elif (res := self.update_expression(left_operand)):
             result["left_operand"] = {left_operand.tag: res}
+        elif res := self.pointer_expression(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
+        elif res := self.sizeof_expression(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
         else:
-            print(f"Unhandled left operand: {left_operand.tag}")
+            raise ValueError(f"Unhandled left operand: {left_operand.tag}")
         # 操作符
         result["operator"] = self._text(op)
         # 右值
@@ -148,8 +166,10 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif (res := self.parenthesized_expression(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
+        elif res := self.pointer_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
         else:
-            print(f"Unhandled right operand: {right_operand.tag}")
+            raise ValueError(f"Unhandled right operand: {right_operand.tag}")
         return result
 
     def unary_expression(self, xml):
@@ -188,8 +208,7 @@ class CParser(BaseParser):
         elif (res := self.pointer_expression(left_operand)):
             result["left_operand"] = {left_operand.tag: res}
         else:
-            print(f"Unhandled node: {left_operand.tag}")
-            raise ValueError
+            raise ValueError(f"Unhandled node: {left_operand.tag}")
         result["operator"] = self._text(op)
         if (text := self.identifier(right_operand)):
             result["right_operand"] = {right_operand.tag: text}
@@ -199,6 +218,8 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: text}
         elif (text := self.null_identifier(right_operand)):
             result["right_operand"] = {right_operand.tag: text}
+        elif res := self.bool_identifier(right_operand):
+            result["right_operand"] = {"bool_identifier": res}
         elif (res := self.field_expression(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
         elif (res := self.call_expression(right_operand)):
@@ -209,9 +230,12 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif (res := self.binary_expression(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
+        elif res := self.pointer_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.cast_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
         else:
-            print(f"Unhandled node: {right_operand.tag}")
-            raise ValueError
+            raise ValueError(f"Unhandled node: {right_operand.tag}")
         return result
 
     def update_expression(self, xml):
@@ -242,7 +266,8 @@ class CParser(BaseParser):
             'for_statement': self.for_statement,
             'return_statement': self.return_statement,
             'update_expression': self.update_expression,
-            'break_statement': self.break_statement
+            'break_statement': self.break_statement,
+            'continue_statement': self.continue_statement,
         }
         # 处理子节点
         _nodes = list(xml.getchildren())
@@ -336,6 +361,55 @@ class CParser(BaseParser):
                 result[child.tag] = res
         return result
 
+    def sizeof_expression(self, xml):
+        if xml.tag!= "sizeof_expression":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if res := self.type_descriptor(child):
+                result.append({child.tag: res})
+            elif res := self.parenthesized_expression(child):
+                result.append({child.tag: res})
+        return result
+
+    def type_descriptor(self, xml):
+        if xml.tag != "type_descriptor":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if text := self.identifier(child):
+                result.append({child.tag: text})
+            elif res := self.primitive_type(child):
+                result.append({child.tag: res})
+            elif text := self.type_identifier(child):
+                result.append({child.tag: text})
+            elif child.tag == "abstract_pointer_declarator":
+                result.append({child.tag: self._text(child)})
+            elif res := self.struct_specifier(child):
+                result.append({child.tag: res})
+            elif res := self.enum_specifier(child):
+                result.append({child.tag: res})
+            elif res := self.type_qualifier(child):
+                result.append({child.tag: res})
+        return result
+
+    def cast_expression(self, xml):
+        if xml.tag!= "cast_expression":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if res := self.type_descriptor(child):
+                result.append({child.tag: res})
+            elif res := self.pointer_expression(child):
+                result.append({child.tag: res})
+            elif res := self.type_identifier(child):
+                result.append({child.tag: res})
+            elif res := self.field_expression(child):
+                result.append({child.tag: res})
+            elif res := self.storage_class_specifier(child):
+                result.append({child.tag: res})
+        return result
+
     def conditional_expresstion(self, xml):
         if xml.tag != "conditional_expression":
             return None
@@ -343,15 +417,26 @@ class CParser(BaseParser):
         # [condition, true_expr, false_expr]
         _list = []
         for child in xml.getchildren():
-            if (res := self.call_expression(child)):
+            if res := self.identifier(child):
                 _list.append({child.tag: res})
-            elif (res := self.field_expression(child)):
+            elif res := self.null_identifier(child):
                 _list.append({child.tag: res})
-            elif (res := self.identifier(child)):
+            elif res := self.call_expression(child):
                 _list.append({child.tag: res})
+            elif res := self.field_expression(child):
+                _list.append({child.tag: res})
+            elif res := self.cast_expression(child):
+                _list.append({child.tag: res})
+            elif res := self.unary_expression(child):
+                _list.append({child.tag: res})
+        # GCC support condition? : false_expr
         result["condition"] = _list[0]
-        result["true_expr"] = _list[1]
-        result["false_expr"] = _list[2]
+        if len(_list) > 2:
+            result["true_expr"] = _list[1]
+            result["false_expr"] = _list[2]
+        else:
+            result["true_expr"] = _list[0]
+            result["false_expr"] = _list[1]
         return result
 
     def subscript_expression(self, xml):
@@ -397,29 +482,33 @@ class CParser(BaseParser):
                 result.append(res)
             elif (res := self.subscript_expression(child)):
                 result.append({child.tag: res})
+            elif res := self.sizeof_expression(child):
+                result.append({child.tag: res})
         return result
 
     def parameter_declaration(self, xml):
         if xml.tag != "parameter_declaration":
             return None
-        result = {}
-        primitive_type = []
+        result = []
         for child in xml.getchildren():
-            if (text := self.identifier(child)):
-                result[child.tag] = text
-            elif (text := self.primitive_type(child)):
-                primitive_type.append(text)
-            # 如果是指针类型，参数/函数类型会包含其中
-            elif (res := self.pointer_declarator(child)):
-                result[child.tag] = res
-            elif (res := self.struct_specifier(child)):
-                result[child.tag] = res
-            elif (res := self.type_identifier(child)):
-                result[child.tag] = res
-            elif (res := self.type_qualifier(child)):
-                result[child.tag] = res
-        if primitive_type:
-            result["primitive_type"] = " ".join(primitive_type)
+            if res := self.identifier(child):
+                result.append({child.tag: res})
+            elif res := self.primitive_type(child):
+                result.append({child.tag: res})
+            elif res := self.pointer_declarator(child):
+                result.append({child.tag: res})
+            elif res := self.struct_specifier(child):
+                result.append({child.tag: res})
+            elif res := self.enum_specifier(child):
+                result.append({child.tag: res})
+            elif res := self.type_identifier(child):
+                result.append({child.tag: res})
+            elif res := self.sized_type_specifier(child):
+                result.append({child.tag: res})
+            elif res := self.type_qualifier(child):
+                result.append({child.tag: res})
+            elif res := self.error_expression(child):
+                result.append(res)
         return result
 
     def variadic_parameter(self, xml):
@@ -504,6 +593,12 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif (res := self.call_expression(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
+        elif res := self.binary_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.bool_identifier(right_operand):
+            result["right_operand"] = {"bool_identifier": res}
+        else:
+            print(f"Unhandled node: {right_operand.tag}")
         return result
 
     def array_declarator(self, xml):
@@ -533,6 +628,46 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif (res := self.initializer_list(child)):
                 result.append({child.tag: res})
+            elif (res := self.initializer_pair(child)):
+                result.append({child.tag: res})
+        return result
+
+    def _right_operand(self, node):
+        result = None
+        if res := self.identifier(node):
+            result = {node.tag: res}
+        elif res := self.pointer_expression(node):
+            result = {node.tag: res}
+        elif res := self.subscript_expression(node):
+            result = {node.tag: res}
+        elif res := self.field_expression(node):
+            result = {node.tag: res}
+        elif res := self.number_literal(node):
+            result = {node.tag: res}
+        elif res := self.string_literal(node):
+            result = {node.tag: res}
+        elif res := self.null_identifier(node):
+            result = {node.tag: res}
+        elif res := self.initializer_list(node):
+            result = {node.tag: res}
+        elif res := self.initializer_pair(node):
+            result = {node.tag: res}
+        elif res := self.call_expression(node):
+            result = {node.tag: res}
+        elif res := self.conditional_expresstion(node):
+            result = {node.tag: res}
+        return result
+
+    def initializer_pair(self, xml):
+        if xml.tag != "initializer_pair":
+            return None
+        result = {}
+        lhs, op, rhs = [child for child in xml.getchildren()]
+        result["left_operand"] = self._text(lhs)
+        # 操作符
+        result["operator"] = self._text(op)
+        # 右值
+        result["right_operand"] = self._right_operand(rhs)
         return result
 
     def declaration(self, xml):
@@ -564,6 +699,9 @@ class CParser(BaseParser):
                 type_qualifier.append(res)
             # struct 类型
             elif (res := self.struct_specifier(child)):
+                result[child.tag] = res
+            # enum 类型
+            elif res := self.enum_specifier(child):
                 result[child.tag] = res
             # 指针类型
             elif (res := self.pointer_declarator(child)):
@@ -617,6 +755,8 @@ class CParser(BaseParser):
                 statement.append({child.tag: res})
             elif (res := self.break_statement(child)):
                 statement.append({child.tag: res})
+            elif (res := self.continue_statement(child)):
+                statement.append({child.tag: res})
         if statement:
             result["statement"] = statement
         return result
@@ -655,6 +795,24 @@ class CParser(BaseParser):
             elif (res := self.compound_statement(child)):
                 result["statement"] = res
         result["for_condition"] = condition
+        return result
+
+    def do_statement(self, xml):
+        if xml.tag != "do_statement":
+            return None
+        result = {}
+        _nodes = []
+        for child in xml.getchildren():
+            if child.tag in ["compound_statement", "parenthesized_expression"]:
+                _nodes.append(child)
+        # condition
+        _node = _nodes[1]
+        if res := self.parenthesized_expression(_node):
+            result["condition"] = res
+        # statement
+        _node = _nodes[0]
+        if res := self.compound_statement(_node):
+            result["statement"] = res
         return result
 
     def _handle_if_else(self, res):
@@ -704,12 +862,21 @@ class CParser(BaseParser):
                     result.append({child.tag: res})
             elif (res := self.break_statement(child)):
                 result.append({child.tag: res})
+            elif (res := self.continue_statement(child)):
+                result.append({child.tag: res})
+            elif res := self.do_statement(child):
+                result.append({child.tag: res})
         return result
 
     def labeled_statement(self, xml):
         if xml.tag != "labeled_statement":
             return
-        label, _, statement = [child for child in xml.getchildren()]
+        _nodes = []
+        for child in xml.getchildren():
+            if child.tag in ["colon", "comment"]:
+                continue
+            _nodes.append(child)
+        label, statement = _nodes
         result = {}
         result["label"] = self._text(label)
         if (res := self.expression_statement(statement)):
@@ -719,8 +886,7 @@ class CParser(BaseParser):
         elif (res := self.return_statement(statement)):
             result["statement"] = {statement.tag: res}
         else:
-            print(f"Unhandled node: {statement.tag}")
-            raise ValueError
+            raise ValueError(f"Unhandled node: {statement.tag}")
         return result
 
     def return_statement(self, xml):
@@ -793,6 +959,9 @@ class CParser(BaseParser):
             # struct 类型
             elif (res := self.struct_specifier(child)):
                 return_dict["struct_specifier"] = res
+            # enum 类型
+            elif (res := self.enum_specifier(child)):
+                return_dict["enum_specifier"] = res
             # 函数体
             elif (res := self.compound_statement(child)):
                 result["function_body"] = res
@@ -814,8 +983,7 @@ class CParser(BaseParser):
             if (text := self.identifier(child)):
                 result[child.tag] = text
             else:
-                print(f"Unhandled node: {child.tag}")
-                raise ValueError
+                raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
     def preproc_ifdef(self, xml):
