@@ -27,6 +27,8 @@ zh_tags = {
     "iterate_macro": "迭代宏函数",
     "iterate_macro_head": "迭代宏函数头",
     "iterate_macro_body": "迭代宏函数体",
+    "preproc_if": "#如果",
+    "preproc_ifdef": "#如果定义",
 }
 
 INDENT_LAST = "   "
@@ -153,14 +155,16 @@ def unary_expression(node, parent_prefix="", is_last=False):
         return lines
     text = node.xpath("./operator")[0].text.strip()
     _node = node.xpath("./operand/*")[0]
-    _lines = xml2_flowchart(_node, parent_prefix, is_last=True, is_root=False)
-    if len(_lines) == 2 and _node.tag in ["binary_expression", "field_expression"]:
-        _lines[1]["text"] = text + _lines[1]["text"]
-        _lines[1]["prefix"] = parent_prefix
-        lines += _lines[1:]
+    if _node.tag in SINGLE_NODES:
+        text += _node.text.strip()
     else:
-        _lines[0]["text"] = text + _lines[0]["text"]
-        lines += _lines
+        _lines = xml2_flowchart(_node, parent_prefix, is_last=True, is_root=False)
+        if len(_lines) == 1:
+            text += _lines[0]["text"]
+        else:
+            lines += _lines
+    connector = "└─" if is_last else "├─"
+    lines.insert(0, {"prefix": parent_prefix, "connector": connector, "text": text})
     return lines
 
 
@@ -353,6 +357,22 @@ def if_statement(node, parent_prefix="", is_last=False):
     return lines
 
 
+def else_clause(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "else_clause":
+        return lines
+    _node = node.xpath("./statement")[0]
+    _nodes = list(_node.getchildren())
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    connector = "└─" if is_last else "├─"
+    node_tag = zh_tags.get(node.tag, node.tag)
+    lines.append(_to_line(parent_prefix, connector, node_tag))
+    for i, child in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        lines += xml2_flowchart(child, child_prefix, is_last=is_last_child)
+    return lines
+
+
 def variable(node, parent_prefix="", is_last=False):
     if node.tag != "variable":
         return []
@@ -443,6 +463,8 @@ def parameter(node, parent_prefix="", is_last=False):
     text = []
     if _node := node.xpath("./type_qualifier"):
         text.append(_node[0].text.strip())
+    if _node := node.xpath("./type_identifier"):
+        text.append(_node[0].text.strip())
     if _node := node.xpath("./struct_specifier"):
         text.append(_node[0].text.strip())
     if _node := node.xpath("./primitive_type"):
@@ -508,6 +530,7 @@ def single_node(node, parent_prefix="", is_last=False):
             {"prefix": parent_prefix, "connector": connector, "text": node.text.strip()}
         ]
 
+
 def function_definition(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "function_definition":
@@ -520,6 +543,41 @@ def function_definition(node, parent_prefix="", is_last=False):
     _node = node.xpath("./function_body")[0]
     lines += xml2_flowchart(_node, child_prefix, is_last=True)
     return lines
+
+
+def _condition_statement(node, parent_prefix="", is_last=False):
+    lines = []
+    # if 条件
+    _node = node.xpath("./condition/*")[0]
+    _lines = xml2_flowchart(_node, parent_prefix, is_last=False)
+    # 不满足单行合并的条件，就跳过
+    if len(_lines) > 1:
+        return lines
+    node_tag = zh_tags.get(node.tag, node.tag)
+    text = f"{node_tag}: {_lines[0]["text"]}"
+    connector = "└─" if is_last else "├─"
+    lines.append(_to_line(parent_prefix, connector, text))
+    # if statement
+    _node = node.xpath("./statement")[0]
+    _nodes = list(_node.getchildren())
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    for i, child in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        lines += xml2_flowchart(child, child_prefix, is_last=is_last_child)
+    return lines
+
+
+def preproc_if(node, parent_prefix="", is_last=False):
+    if node.tag != "preproc_if":
+        return []
+    return _condition_statement(node, parent_prefix, is_last)
+
+
+def preproc_ifdef(node, parent_prefix="", is_last=False):
+    if node.tag!= "preproc_ifdef":
+        return []
+    return _condition_statement(node, parent_prefix, is_last)
+
 
 def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
     """将XML节点转换为文本流程图"""
@@ -551,8 +609,11 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "return_type": return_type,
         "return_statement": return_statement,
         "if_statement": if_statement,
+        "else_clause": else_clause,
         "identifier": single_node,
         "break_statement": single_node,
+        "preproc_if": preproc_if,
+        "preproc_ifdef": preproc_ifdef,
     }
 
     if handler := handlers.get(node_tag):

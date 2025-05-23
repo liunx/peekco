@@ -697,6 +697,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif (res := self.preproc_ifdef(child)):
                 result.append({child.tag: res})
+            elif (res := self.preproc_if(child)):
+                result.append({child.tag: res})
             elif (res := self.compound_statement(child)):
                 if not child.attrib.get("skip"):
                     result.append({child.tag: res})
@@ -821,7 +823,13 @@ class CParser(BaseParser):
             return None
         result = {}
         _nodes = [child for child in xml.getchildren()]
-        result["macro_name"] = self._text(_nodes[1])
+        # condition
+        _node = _nodes[1]
+        if res := self.identifier(_node):
+            result["condition"] = {_node.tag: res}
+        elif res := self.binary_expression(_node):
+            result["condition"] = {_node.tag: res}
+        # statement
         statement = []
         for child in _nodes[2:]:
             if (res := self.if_statement(child)):
@@ -831,6 +839,35 @@ class CParser(BaseParser):
             elif (res := self.declaration(child)):
                 statement.append({child.tag: res})
             elif (res := self.assignment_expression(child)):
+                statement.append({child.tag: res})
+            elif (res := self.expression_statement(child)):
+                statement.append({child.tag: res})
+        result["statement"] = statement
+        return result
+
+    def preproc_if(self, xml):
+        if xml.tag!= "preproc_if":
+            return None
+        result = {}
+        _nodes = [child for child in xml.getchildren()]
+        # condition
+        _node = _nodes[1]
+        if res := self.identifier(_node):
+            result["condition"] = {_node.tag: res}
+        elif res := self.binary_expression(_node):
+            result["condition"] = {_node.tag: res}
+        # statement
+        statement = []
+        for child in _nodes[2:]:
+            if (res := self.if_statement(child)):
+                statement.append({child.tag: res})
+            elif (res := self.call_expression(child)):
+                statement.append({child.tag: res})
+            elif (res := self.declaration(child)):
+                statement.append({child.tag: res})
+            elif (res := self.assignment_expression(child)):
+                statement.append({child.tag: res})
+            elif (res := self.expression_statement(child)):
                 statement.append({child.tag: res})
         result["statement"] = statement
         return result

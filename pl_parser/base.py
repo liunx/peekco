@@ -147,12 +147,15 @@ class BaseParser:
             "#endif": "endif",
             "#include": "include",
             "#undef": "undef",
+            "#if": "if",
             # python 特有的
             "is not": "is_not",
             "not in": "not_in",
         }
 
-        tag = node_dict["type"]
+        tag = node_dict["type"].strip()
+        if not tag:
+            return None
         element = ET.Element(special_chars.get(tag, tag))  # 使用lxml的Element
 
         element.set("start_byte", str(node_dict["start_byte"]))
