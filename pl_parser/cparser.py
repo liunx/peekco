@@ -145,6 +145,8 @@ class CParser(BaseParser):
             result["left_operand"] = {left_operand.tag: res}
         elif res := self.sizeof_expression(left_operand):
             result["left_operand"] = {left_operand.tag: res}
+        elif res := self.cast_expression(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
         else:
             raise ValueError(f"Unhandled left operand: {left_operand.tag}")
         # 操作符
@@ -302,6 +304,8 @@ class CParser(BaseParser):
                 result[child.tag] = text
             elif (res := self.argument_list(child)):
                 result[child.tag] = res
+            elif res := self.parenthesized_expression(child):
+                result[child.tag] = res
         return result
 
     def field_expression(self, xml):
@@ -399,7 +403,9 @@ class CParser(BaseParser):
             return None
         result = []
         for child in xml.getchildren():
-            if res := self.type_descriptor(child):
+            if res := self.identifier(child):
+                result.append({child.tag: res})
+            elif res := self.type_descriptor(child):
                 result.append({child.tag: res})
             elif res := self.pointer_expression(child):
                 result.append({child.tag: res})
@@ -598,6 +604,8 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.bool_identifier(right_operand):
             result["right_operand"] = {"bool_identifier": res}
+        elif res := self.cast_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
         else:
             print(f"Unhandled node: {right_operand.tag}")
         return result
@@ -844,9 +852,9 @@ class CParser(BaseParser):
             elif res := self.identifier(child):
                 _nodes.append({child.tag: res})
             elif res := self.expression_statement(child):
-                _nodes.append({child.tag: res})
+                _nodes.append(res)
             elif res := self.compound_statement(child):
-                _nodes.append({child.tag: res})
+                _nodes.append(res)
             elif res := self.break_statement(child):
                 _nodes.append({child.tag: res})
             elif res := self.goto_statement(child):

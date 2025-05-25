@@ -22,6 +22,8 @@ zh_tags = {
     "else_clause": "否则",
     "for_statement": "循环",
     "for_condition": "循环条件",
+    "switch_statement": "分支选择",
+    "case_statement": "分支",
     "assignment_expression": "赋值表达式",
     "statement": "执行代码",
     "field_expression": "成员访问",
@@ -39,6 +41,7 @@ INDENT_CONT = "│  "
 
 SINGLE_NODES = [
     "identifier",
+    "primitive_type",
     "type_identifier",
     "type_qualifier",
     "field_identifier",
@@ -401,11 +404,9 @@ def for_statement(node, parent_prefix="", is_last=False):
     return lines
 
 
-def if_statement(node, parent_prefix="", is_last=False):
+def _condition_and_statement(node, parent_prefix="", is_last=False):
     lines = []
-    if node.tag != "if_statement":
-        return lines
-    # if 条件
+    # condition
     _node = node.xpath("./condition/*")[0]
     _lines = xml2_flowchart(_node, parent_prefix, is_last=False)
     # 不满足单行合并的条件，就跳过
@@ -425,6 +426,20 @@ def if_statement(node, parent_prefix="", is_last=False):
     return lines
 
 
+def if_statement(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "if_statement":
+        return lines
+    return _condition_and_statement(node, parent_prefix, is_last)
+
+
+def elseif_clause(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "elseif_clause":
+        return lines
+    return _condition_and_statement(node, parent_prefix, is_last)
+
+
 def else_clause(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "else_clause":
@@ -439,6 +454,20 @@ def else_clause(node, parent_prefix="", is_last=False):
         is_last_child = i == len(_nodes) - 1
         lines += xml2_flowchart(child, child_prefix, is_last=is_last_child)
     return lines
+
+
+def switch_statement(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "switch_statement":
+        return lines
+    return _condition_and_statement(node, parent_prefix, is_last)
+
+
+def case_statement(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "case_statement":
+        return lines
+    return _condition_and_statement(node, parent_prefix, is_last)
 
 
 def variable(node, parent_prefix="", is_last=False):
@@ -736,7 +765,10 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "return_type": return_type,
         "return_statement": return_statement,
         "if_statement": if_statement,
+        "elseif_clause": elseif_clause,
         "else_clause": else_clause,
+        "switch_statement": switch_statement,
+        "case_statement": case_statement,
         "type_descriptor": type_descriptor,
         "identifier": single_node,
         "break_statement": single_node,
