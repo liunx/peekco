@@ -260,6 +260,7 @@ class CParser(BaseParser):
             return None
         # 使用字典映射处理不同类型的表达式
         handlers = {
+            'identifier': self.identifier,
             'call_expression': self.call_expression,
             'assignment_expression': self.assignment_expression,
             'goto_statement': self.goto_statement,
@@ -815,6 +816,48 @@ class CParser(BaseParser):
             result["statement"] = res
         return result
 
+    def switch_statement(self, xml):
+        if xml.tag != "switch_statement":
+            return None
+        _nodes = []
+        for child in xml.getchildren():
+            if child.tag in ["compound_statement", "parenthesized_expression"]:
+                _nodes.append(child)
+        result = {}
+        # condition
+        _node = _nodes[0]
+        if res := self.parenthesized_expression(_node):
+            result["condition"] = res
+        # statement
+        _node = _nodes[1]
+        if res := self.compound_statement(_node):
+            result["statement"] = res
+        return result
+
+    def case_statement(self, xml):
+        if xml.tag!= "case_statement":
+            return None
+        _nodes = []
+        for child in xml.getchildren():
+            if child.tag == "default":
+                _nodes.append({child.tag: "default"})
+            elif res := self.identifier(child):
+                _nodes.append({child.tag: res})
+            elif res := self.expression_statement(child):
+                _nodes.append({child.tag: res})
+            elif res := self.compound_statement(child):
+                _nodes.append({child.tag: res})
+            elif res := self.break_statement(child):
+                _nodes.append({child.tag: res})
+            elif res := self.goto_statement(child):
+                _nodes.append({child.tag: res})
+        result = {}
+        # condition
+        result["condition"] = _nodes[0]
+        # statement
+        result["statement"] = _nodes[1:]
+        return result
+
     def _handle_if_else(self, res):
         result = []
         result.append({"if_statement": res})
@@ -865,6 +908,12 @@ class CParser(BaseParser):
             elif (res := self.continue_statement(child)):
                 result.append({child.tag: res})
             elif res := self.do_statement(child):
+                result.append({child.tag: res})
+            elif res := self.switch_statement(child):
+                result.append({child.tag: res})
+            elif res := self.case_statement(child):
+                result.append({child.tag: res})
+            elif res := self.break_statement(child):
                 result.append({child.tag: res})
         return result
 
