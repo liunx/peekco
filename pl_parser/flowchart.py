@@ -84,7 +84,7 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, is_field=False):
             text += _lines[0]["text"]
         else:
             lines += _lines
-            text_index = len(lines) - 1
+            text_index = len(lines)
     # operator
     _node = node.xpath("./operator")[0]
     if is_field:
@@ -102,9 +102,10 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, is_field=False):
         else:
             lines += _lines
     # 添加 text 到 lines
-    lines.insert(
-        text_index, {"prefix": parent_prefix, "connector": connector, "text": text}
-    )
+    if len(lines) > 0:
+        lines.insert(text_index, _to_line(child_prefix, connector, text))
+    else:
+        lines.append(_to_line(parent_prefix, connector, text))
     return lines
 
 
@@ -149,7 +150,7 @@ def call_expression(node, parent_prefix="", is_last=False):
             if len(_lines) == 1:
                 arguments[i] = _lines[0]["text"]
             else:
-                _lines[1]["text"] = f"{arguments[i]} {_lines[1]['text']}"
+                _lines[0]["text"] = f"{arguments[i]} {_lines[0]['text']}"
                 lines += _lines
     connector = "└─" if is_last else "├─"
     lines.insert(
@@ -346,6 +347,37 @@ def cast_expression(node, parent_prefix="", is_last=False):
     lines.append(_to_line(parent_prefix, connector, f"({' '.join(types)}) {text}"))
     return lines
 
+
+def sizeof_expression(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "sizeof_expression":
+        return lines
+    _node = node.getchildren()[0]
+    _lines = xml2_flowchart(_node, parent_prefix, is_last=True)
+    if len(_lines) == 1:
+        connector = "└─" if is_last else "├─"
+        lines.append(_to_line(parent_prefix, connector, f"sizeof({_lines[0]['text']})"))
+    return lines
+
+
+def type_descriptor(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "type_descriptor":
+        return lines
+    _nodes = list(node.getchildren())
+    types = []
+    for child in _nodes:
+        if child.tag in SINGLE_NODES:
+            types.append(child.text.strip())
+        else:
+            _lines = xml2_flowchart(child, parent_prefix)
+            if len(_lines) == 1:
+                types.append(_lines[0]["text"])
+            else:
+                return lines
+    connector = "└─" if is_last else "├─"
+    lines.append(_to_line(parent_prefix, connector, " ".join(types)))
+    return lines
 
 def expression_statement(node, parent_prefix="", is_last=False):
     if node.tag != "expression_statement":
@@ -692,6 +724,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "update_expression": update_expression,
         "parenthesized_expression": parenthesized_expression,
         "cast_expression": cast_expression,
+        "sizeof_expression": sizeof_expression,
         "initializer_list": initializer_list,
         "initializer_pair": initializer_pair,
         "declaration": declaration,
@@ -704,6 +737,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "return_statement": return_statement,
         "if_statement": if_statement,
         "else_clause": else_clause,
+        "type_descriptor": type_descriptor,
         "identifier": single_node,
         "break_statement": single_node,
         "continue_statement": single_node,
