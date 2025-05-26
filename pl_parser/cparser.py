@@ -1093,13 +1093,11 @@ class CParser(BaseParser):
         return result
 
     def parse(self):
-        self.xml_root = self.generate_xml()
-        self.xml_tree = ET.ElementTree(self.xml_root)
-        elems = self.xml_root.xpath("//function_definition")
-        result = {}
-        functions = []
-        for elem in elems:
-            if (res := self.function_definition(elem)):
-                functions.append({elem.tag: res})
-        result["functions"] = functions
+        xml_root = self.generate_xml()
+        result = []
+        for child in xml_root.getchildren():
+            if res := self.function_definition(child):
+                result.append({child.tag: res})
+            elif res := self.declaration(child):
+                result.append({child.tag: res})
         return result

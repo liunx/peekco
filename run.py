@@ -108,10 +108,9 @@ def main():
         return
     # 可选：生成文本流程图
     if args.flowchart:
-        data = parser_instance.parse()
-        functions = data.get("functions", [])
-        for fun in functions:
-            xml_root = build_xml(fun)
+        _nodes = parser_instance.parse()
+        for _node in _nodes:
+            xml_root = build_xml(_node)
             tree = etree.ElementTree(xml_root)
             flowchart = xml2_flowchart(tree.getroot(), is_root=True)
             show_flowchart(flowchart)

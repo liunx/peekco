@@ -3,6 +3,7 @@ import sys
 
 
 zh_tags = {
+    "function_definition": "函数定义",
     "function_head": "函数头",
     "function_body": "函数体",
     "function_name": "函数名",
@@ -33,6 +34,7 @@ zh_tags = {
     "iterate_macro": "迭代宏函数",
     "iterate_macro_head": "迭代宏函数头",
     "iterate_macro_body": "迭代宏函数体",
+    "initializer_list": "初始化列表",
     "preproc_if": "#如果",
     "preproc_ifdef": "#如果定义",
     "preproc_elif": "#或者",
@@ -78,7 +80,6 @@ CIRCLE_EMOJIS = {
 def _lhs_op_rhs(node, parent_prefix="", is_last=False, is_field=False):
     lines = []
     child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    connector = "└─" if is_last else "├─"
     text = ""
     # 记录 text 添加的位置
     text_index = 0
@@ -111,8 +112,10 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, is_field=False):
             lines += _lines
     # 添加 text 到 lines
     if len(lines) > 0:
+        connector = "└─" if text_index else "├─"
         lines.insert(text_index, _to_line(child_prefix, connector, text))
     else:
+        connector = "└─" if is_last else "├─"
         lines.append(_to_line(parent_prefix, connector, text))
     return lines
 
@@ -549,7 +552,7 @@ def goto_statement(node, parent_prefix="", is_last=False):
     return [{"prefix": parent_prefix, "connector": connector, "text": f"goto {text}"}]
 
 
-def declaration(node, parent_prefix="", is_last=False):
+def declaration(node, parent_prefix="", is_last=False, is_root=False):
     lines = []
     if node.tag != "declaration":
         return lines
@@ -569,10 +572,13 @@ def declaration(node, parent_prefix="", is_last=False):
         types.append(_node[0].text.strip())
     if _node := node.xpath("./primitive_type"):
         types.append(_node[0].text.strip())
+    if is_root:
+        child_prefix = parent_prefix
+    else:
+        child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     # 获取变量信息
     _nodes = node.xpath("./variables/*")
     text = []
-    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     for i, _node in enumerate(_nodes):
         is_last_child = i == len(_nodes) - 1
         connector = "└─" if is_last_child else "├─"
@@ -585,7 +591,10 @@ def declaration(node, parent_prefix="", is_last=False):
                 text = []
             lines += _lines
     # 构造输出
-    connector = "└─" if is_last else "├─"
+    if is_root:
+        connector = "└─"
+    else:
+        connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
     if len(lines) > 0:
         text = f"{node_tag}: " + " ".join(types)
@@ -593,6 +602,8 @@ def declaration(node, parent_prefix="", is_last=False):
     else:
         text = f"{node_tag}: " + " ".join(types) + " " + ", ".join(text)
         lines.append(_to_line( parent_prefix, connector, text))
+    if is_root:
+        lines.insert(0, f"[{node_tag}]")
     return lines
 
 
@@ -697,13 +708,17 @@ def single_node(node, parent_prefix="", is_last=False):
         ]
 
 
-def function_definition(node, parent_prefix="", is_last=False):
+def function_definition(node, parent_prefix="", is_last=False, is_root=False):
     lines = []
     if node.tag != "function_definition":
         return lines
     name = node.xpath("./function_head/function_name")[0]
-    child_prefix = "   " * 0
-    lines.append(f"[{name.text.strip()}]")
+    if is_root:
+        child_prefix = "   " * 0
+        node_tag = zh_tags.get(node.tag, node.tag)
+        lines.append(f"[{node_tag}]")
+    else:
+        child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     _node = node.xpath("./function_head")[0]
     lines += xml2_flowchart(_node, child_prefix, is_last=False)
     _node = node.xpath("./function_body")[0]
@@ -822,8 +837,12 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
     }
 
     if handler := handlers.get(node_tag):
-        if _lines := handler(node, parent_prefix, is_last):
-            return _lines
+        if node_tag in ["function_definition", "declaration"]:
+            lines = handler(node, parent_prefix, is_last, is_root)
+        else:
+            lines = handler(node, parent_prefix, is_last)
+        if len(lines) > 0:
+            return lines
 
     # 新增文本内容处理
     node_text = node.text.strip() if node.text else ""
