@@ -429,6 +429,8 @@ class CParser(BaseParser):
                 _list.append({child.tag: res})
             elif res := self.number_literal(child):
                 _list.append({child.tag: res})
+            elif res := self.string_literal(child):
+                _list.append({child.tag: res})
             elif res := self.null_identifier(child):
                 _list.append({child.tag: res})
             elif res := self.call_expression(child):

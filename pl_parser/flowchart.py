@@ -558,6 +558,8 @@ def declaration(node, parent_prefix="", is_last=False, is_root=False):
         return lines
     types = []
     # 获取类型信息
+    if _node := node.xpath("./storage_class_specifier"):
+        types.append(_node[0].text.strip())
     if _node := node.xpath("./type_qualifier"):
         types.append(_node[0].text.strip())
     if _node := node.xpath("./type_specifier"):
