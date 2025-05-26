@@ -144,10 +144,12 @@ class BaseParser:
             "#define": "define",
             "#ifdef": "ifdef",
             "#ifndef": "ifndef",
-            "#endif": "endif",
             "#include": "include",
             "#undef": "undef",
             "#if": "if",
+            "#elif": "elif",
+            "#else": "else",
+            "#endif": "endif",
             # python 特有的
             "is not": "is_not",
             "not in": "not_in",

@@ -195,6 +195,8 @@ class CParser(BaseParser):
             result["operand"] = {operand.tag: res}
         elif (res := self.parenthesized_expression(operand)):
             result["operand"] = {operand.tag: res}
+        elif res := self.update_expression(operand):
+            result["operand"] = {operand.tag: res}
         return result
 
 
@@ -426,6 +428,8 @@ class CParser(BaseParser):
         for child in xml.getchildren():
             if res := self.identifier(child):
                 _list.append({child.tag: res})
+            elif res := self.number_literal(child):
+                _list.append({child.tag: res})
             elif res := self.null_identifier(child):
                 _list.append({child.tag: res})
             elif res := self.call_expression(child):
@@ -435,6 +439,8 @@ class CParser(BaseParser):
             elif res := self.cast_expression(child):
                 _list.append({child.tag: res})
             elif res := self.unary_expression(child):
+                _list.append({child.tag: res})
+            elif res := self.parenthesized_expression(child):
                 _list.append({child.tag: res})
         # GCC support condition? : false_expr
         result["condition"] = _list[0]
@@ -905,9 +911,9 @@ class CParser(BaseParser):
             elif (res := self.expression_statement(child)):
                 result.append({child.tag: res})
             elif (res := self.preproc_ifdef(child)):
-                result.append({child.tag: res})
+                result += res
             elif (res := self.preproc_if(child)):
-                result.append({child.tag: res})
+                result += res
             elif (res := self.compound_statement(child)):
                 if not child.attrib.get("skip"):
                     result.append({child.tag: res})
@@ -965,6 +971,8 @@ class CParser(BaseParser):
         elif (res := self.expression_statement(statement)):
             result[statement.tag] = res
         elif (res := self.unary_expression(statement)):
+            result[statement.tag] = res
+        elif res := self.binary_expression(statement):
             result[statement.tag] = res
         return result
 
@@ -1043,17 +1051,16 @@ class CParser(BaseParser):
                 raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
-    def preproc_ifdef(self, xml):
-        if xml.tag != "preproc_ifdef":
-            return None
-        result = {}
-        _nodes = [child for child in xml.getchildren()]
+    def _condition_statement(self, node):
+        result = []
+        _result = {}
+        _nodes = [child for child in node.getchildren()]
         # condition
         _node = _nodes[1]
         if res := self.identifier(_node):
-            result["condition"] = {_node.tag: res}
+            _result["condition"] = {_node.tag: res}
         elif res := self.binary_expression(_node):
-            result["condition"] = {_node.tag: res}
+            _result["condition"] = {_node.tag: res}
         # statement
         statement = []
         for child in _nodes[2:]:
@@ -1067,23 +1074,35 @@ class CParser(BaseParser):
                 statement.append({child.tag: res})
             elif (res := self.expression_statement(child)):
                 statement.append({child.tag: res})
-        result["statement"] = statement
+            elif res := self.preproc_elif(child):
+                result += res
+            elif res := self.preproc_else(child):
+                result.append({child.tag: res})
+        _result["statement"] = statement
+        result.insert(0, {node.tag: _result})
         return result
+
+    def preproc_ifdef(self, xml):
+        if xml.tag != "preproc_ifdef":
+            return None
+        return self._condition_statement(xml)
 
     def preproc_if(self, xml):
         if xml.tag!= "preproc_if":
             return None
+        return self._condition_statement(xml)
+
+    def preproc_elif(self, xml):
+        if xml.tag != "preproc_elif":
+            return None
+        return self._condition_statement(xml)
+
+    def preproc_else(self, xml):
+        if xml.tag != "preproc_else":
+            return None
         result = {}
-        _nodes = [child for child in xml.getchildren()]
-        # condition
-        _node = _nodes[1]
-        if res := self.identifier(_node):
-            result["condition"] = {_node.tag: res}
-        elif res := self.binary_expression(_node):
-            result["condition"] = {_node.tag: res}
-        # statement
         statement = []
-        for child in _nodes[2:]:
+        for child in xml.getchildren():
             if (res := self.if_statement(child)):
                 statement.append({child.tag: res})
             elif (res := self.call_expression(child)):

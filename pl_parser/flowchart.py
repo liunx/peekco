@@ -24,6 +24,7 @@ zh_tags = {
     "for_condition": "循环条件",
     "switch_statement": "分支选择",
     "case_statement": "分支",
+    "do_statement": "直到循环",
     "assignment_expression": "赋值表达式",
     "statement": "执行代码",
     "field_expression": "成员访问",
@@ -34,6 +35,8 @@ zh_tags = {
     "iterate_macro_body": "迭代宏函数体",
     "preproc_if": "#如果",
     "preproc_ifdef": "#如果定义",
+    "preproc_elif": "#或者",
+    "preproc_else": "#否则",
 }
 
 INDENT_LAST = "   "
@@ -470,6 +473,13 @@ def case_statement(node, parent_prefix="", is_last=False):
     return _condition_and_statement(node, parent_prefix, is_last)
 
 
+def do_statement(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "do_statement":
+        return lines
+    return _condition_and_statement(node, parent_prefix, is_last)
+
+
 def variable(node, parent_prefix="", is_last=False):
     if node.tag != "variable":
         return []
@@ -725,8 +735,33 @@ def preproc_if(node, parent_prefix="", is_last=False):
     return _condition_statement(node, parent_prefix, is_last)
 
 
+def preproc_elif(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag!= "preproc_elif":
+        return lines
+    return _condition_statement(node, parent_prefix, is_last)
+
+
+def preproc_else(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "preproc_else":
+        return lines
+    node_tag = zh_tags.get(node.tag, node.tag)
+    text = f"{node_tag}"
+    connector = "└─" if is_last else "├─"
+    lines.append(_to_line(parent_prefix, connector, text))
+    # if statement
+    _node = node.xpath("./statement")[0]
+    _nodes = list(_node.getchildren())
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    for i, child in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        lines += xml2_flowchart(child, child_prefix, is_last=is_last_child)
+    return lines
+
+
 def preproc_ifdef(node, parent_prefix="", is_last=False):
-    if node.tag!= "preproc_ifdef":
+    if node.tag != "preproc_ifdef":
         return []
     return _condition_statement(node, parent_prefix, is_last)
 
@@ -769,6 +804,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "else_clause": else_clause,
         "switch_statement": switch_statement,
         "case_statement": case_statement,
+        "do_statement": do_statement,
         "type_descriptor": type_descriptor,
         "identifier": single_node,
         "break_statement": single_node,
@@ -776,6 +812,8 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "null": single_node,
         "bool_identifier": single_node,
         "preproc_if": preproc_if,
+        "preproc_elif": preproc_elif,
+        "preproc_else": preproc_else,
         "preproc_ifdef": preproc_ifdef,
     }
 
