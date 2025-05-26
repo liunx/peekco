@@ -199,7 +199,6 @@ class CParser(BaseParser):
             result["operand"] = {operand.tag: res}
         return result
 
-
     def assignment_expression(self, xml):
         if xml.tag!= "assignment_expression":
             return None
@@ -988,56 +987,33 @@ class CParser(BaseParser):
     def function_definition(self, xml):
         if xml.tag != "function_definition":
             return
-        result = {}
-        header = {}
-        return_dict = {}
-        primitive_type = []
-        storage_class_specifier = []
-        type_identifier = []
+        types = []
+        result = {"function_body": []}
         for child in xml.getchildren():
-            if (res := self.function_declarator(child)):
-                # 函数名
-                if res.get("identifier"):
-                    header["function_name"] = res["identifier"]
-                # 参数列表
-                if res.get("parameter_list"):
-                    header["parameter_list"] = res["parameter_list"]
-                # 返回函数类型
-                if (_res := res.get("parenthesized_declarator")):
-                    header["name"] = _res["identifier"]
-                    return_dict["function_type"] = _res
-            # 基本类型
-            elif (text := self.primitive_type(child)):
-                primitive_type.append(text)
-            # 存储类型
-            elif (text := self.storage_class_specifier(child)):
-                storage_class_specifier.append(text)
-            # 自定义类型
-            elif (text := self.type_identifier(child)):
-                type_identifier.append(text)
-            # 指针类型
-            elif (res := self.pointer_declarator(child)):
-                return_dict["asterisk"] = res["asterisk"]
-                if (_res := res.get("function_declarator")):
-                    header["name"] = _res["identifier"]
-                    header["parameters"] = _res["parameter_list"]
-            # struct 类型
-            elif (res := self.struct_specifier(child)):
-                return_dict["struct_specifier"] = res
-            # enum 类型
-            elif (res := self.enum_specifier(child)):
-                return_dict["enum_specifier"] = res
-            # 函数体
-            elif (res := self.compound_statement(child)):
+            if res := self.struct_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.primitive_type(child):
+                types.append({child.tag: res})
+            elif res := self.storage_class_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.type_identifier(child):
+                types.append({child.tag: res})
+            elif res := self.enum_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.pointer_declarator(child):
+                types.append({"asterisk": res["asterisk"]})
+                fun = res["function_declarator"]
+            elif res := self.error_expression(child):
+                types.append(res)
+            elif res := self.function_declarator(child):
+                fun = res
+            elif res := self.compound_statement(child):
                 result["function_body"] = res
-        if primitive_type:
-            return_dict["primitive_type"] = " ".join(primitive_type)
-        if storage_class_specifier:
-            return_dict["storage_class_specifier"] = " ".join(storage_class_specifier)
-        if type_identifier:
-            return_dict["type_identifier"] = " ".join(type_identifier)
-        header["return_type"] = return_dict
-        result["function_head"] = header
+        result["function_head"] = {
+            "function_name": fun["identifier"],
+            "parameter_list": fun["parameter_list"],
+            "return_type": types,
+        }
         return result
 
     def error_expression(self, xml):

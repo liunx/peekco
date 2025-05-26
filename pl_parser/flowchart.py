@@ -47,6 +47,7 @@ SINGLE_NODES = [
     "primitive_type",
     "type_identifier",
     "type_qualifier",
+    "storage_class_specifier",
     "field_identifier",
     "struct_specifier",
     "enum_specifier",
@@ -54,6 +55,7 @@ SINGLE_NODES = [
     "string_literal",
     "number_literal",
     "null",
+    "asterisk",
     "bool_identifier",
     "break_statement",
     "continue_statement",
@@ -645,22 +647,24 @@ def parameter(node, parent_prefix="", is_last=False):
 
 
 def return_type(node, parent_prefix="", is_last=False):
-    if node.tag != "return_type":
-        return []
     lines = []
+    if node.tag != "return_type":
+        return lines
     text = []
-    if _node := node.xpath("./storage_class_specifier"):
-        text.append(_node[0].text.strip())
-    if _node := node.xpath("./primitive_type"):
-        text.append(_node[0].text.strip())
-    if _node := node.xpath("./struct_specifier"):
-        text.append(_node[0].text.strip())
-    text = " ".join(text)
+    for child in node.getchildren():
+        if child.tag in SINGLE_NODES:
+            text.append(child.text.strip())
+        else:
+            _lines = xml2_flowchart(child, parent_prefix)
+            if len(_lines) == 1:
+                text.append(_lines[0]["text"])
+            else:
+                return lines
 
     connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
-    text = f"{node_tag}: {text}"
-    lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
+    text = f"{node_tag}: " + " ".join(text)
+    lines.append(_to_line(parent_prefix, connector, text))
     return lines
 
 
