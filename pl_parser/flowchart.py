@@ -500,23 +500,6 @@ def init_declarator(node, parent_prefix="", is_last=False):
     return _lhs_op_rhs(node, parent_prefix, is_last)
 
 
-def initializer_list(node, parent_prefix="", is_last=False):
-    lines = []
-    if node.tag != "initializer_list":
-        return lines
-    _nodes = list(node.getchildren())
-    text = []
-    for i, child in enumerate(_nodes):
-        is_last_child = i == len(_nodes) - 1
-        _lines = xml2_flowchart(child, parent_prefix, is_last=is_last_child)
-        if len(_lines) > 1:
-            return []
-        text.append(_lines[0]["text"])
-    connector = "└─" if is_last else "├─"
-    lines.append(_to_line(parent_prefix, connector, f"{{ {", ".join(text)} }}"))
-    return lines
-
-
 def initializer_pair(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "initializer_pair":
@@ -600,11 +583,12 @@ def declaration(node, parent_prefix="", is_last=False, is_root=False):
     else:
         connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
+    _node_tag = "" if is_root else f"{node_tag}: "
     if len(lines) > 0:
-        text = f"{node_tag}: " + " ".join(types)
+        text = f"{_node_tag}" + " ".join(types)
         lines.insert(0, _to_line(parent_prefix, connector, text))
     else:
-        text = f"{node_tag}: " + " ".join(types) + " " + ", ".join(text)
+        text = f"{_node_tag}" + " ".join(types) + " " + ", ".join(text)
         lines.append(_to_line( parent_prefix, connector, text))
     if is_root:
         lines.insert(0, f"[{node_tag}]")
@@ -716,11 +700,13 @@ def function_definition(node, parent_prefix="", is_last=False, is_root=False):
     lines = []
     if node.tag != "function_definition":
         return lines
-    name = node.xpath("./function_head/function_name")[0]
+    _node = node.xpath("./function_head/function_name")[0]
+    name = _node.text.strip()
     if is_root:
         child_prefix = "   " * 0
         node_tag = zh_tags.get(node.tag, node.tag)
-        lines.append(f"[{node_tag}]")
+        # lines.append(f"[{node_tag}]")
+        lines.append(f"[{name}()]")
     else:
         child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     _node = node.xpath("./function_head")[0]
@@ -849,7 +835,6 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "parenthesized_expression": parenthesized_expression,
         "cast_expression": cast_expression,
         "sizeof_expression": sizeof_expression,
-        "initializer_list": initializer_list,
         "initializer_pair": initializer_pair,
         "declaration": declaration,
         "variable": variable,

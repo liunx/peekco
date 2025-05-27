@@ -193,6 +193,8 @@ class CParser(BaseParser):
             result["left_operand"] = {left_operand.tag: res}
         elif res := self.cast_expression(left_operand):
             result["left_operand"] = {left_operand.tag: res}
+        elif res := self.subscript_expression(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
         else:
             raise ValueError(f"Unhandled left operand: {left_operand.tag}")
         # 操作符
