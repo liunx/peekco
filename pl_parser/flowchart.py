@@ -22,12 +22,14 @@ zh_tags = {
     "elseif_clause": "或者",
     "else_clause": "否则",
     "for_statement": "循环",
+    "while_statement": "循环",
     "for_condition": "循环条件",
     "switch_statement": "分支选择",
     "case_statement": "分支",
     "do_statement": "直到循环",
     "assignment_expression": "赋值表达式",
     "statement": "执行代码",
+    "union_specifier": "联合体",
     "field_expression": "成员访问",
     "field_declaration_list": "成员列表",
     "labeled_statement": "跳转点",
@@ -367,9 +369,11 @@ def sizeof_expression(node, parent_prefix="", is_last=False):
         return lines
     _node = node.getchildren()[0]
     _lines = xml2_flowchart(_node, parent_prefix, is_last=True)
+    is_paren = _node.tag == "parenthesized_expression"
     if len(_lines) == 1:
         connector = "└─" if is_last else "├─"
-        lines.append(_to_line(parent_prefix, connector, f"sizeof({_lines[0]['text']})"))
+        text = f"sizeof{_lines[0]['text']}" if is_paren else f"sizeof({_lines[0]['text']})"
+        lines.append(_to_line(parent_prefix, connector, text))
     return lines
 
 
@@ -407,7 +411,7 @@ def for_statement(node, parent_prefix="", is_last=False):
     child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     connector = "└─" if is_last else "├─"
     lines.append({"prefix": parent_prefix, "connector": connector, "text": node_tag})
-    _node = node.xpath("./for_condition")[0]
+    _node = node.xpath("./condition")[0]
     lines += xml2_flowchart(_node, child_prefix)
     _node = node.xpath("./statement")[0]
     lines += xml2_flowchart(_node, child_prefix, is_last=True)
@@ -483,6 +487,13 @@ def case_statement(node, parent_prefix="", is_last=False):
 def do_statement(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "do_statement":
+        return lines
+    return _condition_and_statement(node, parent_prefix, is_last)
+
+
+def while_statement(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "while_statement":
         return lines
     return _condition_and_statement(node, parent_prefix, is_last)
 
@@ -583,12 +594,11 @@ def declaration(node, parent_prefix="", is_last=False, is_root=False):
     else:
         connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
-    _node_tag = "" if is_root else f"{node_tag}: "
     if len(lines) > 0:
-        text = f"{_node_tag}" + " ".join(types)
+        text = " ".join(types)
         lines.insert(0, _to_line(parent_prefix, connector, text))
     else:
-        text = f"{_node_tag}" + " ".join(types) + " " + ", ".join(text)
+        text = " ".join(types) + " " + ", ".join(text)
         lines.append(_to_line( parent_prefix, connector, text))
     if is_root:
         lines.insert(0, f"[{node_tag}]")
@@ -738,7 +748,7 @@ def _condition_statement(node, parent_prefix="", is_last=False):
     return lines
 
 
-def field_declaration(node, parent_prefix="", is_last=False):
+def field_declaration2(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "field_declaration":
         return lines
@@ -760,6 +770,29 @@ def field_declaration(node, parent_prefix="", is_last=False):
     return lines
 
 
+def field_declaration(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "field_declaration":
+        return lines
+    _nodes = [child for child in node.getchildren()]
+    if len(_nodes) == 1:
+        return xml2_flowchart(_nodes[0], parent_prefix, is_last=is_last)
+    text = []
+    for child in _nodes:
+        if child.tag in SINGLE_NODES:
+            text.append(child.text.strip())
+        else:
+            _lines = xml2_flowchart(child, parent_prefix)
+            if len(_lines) == 1:
+                text.append(_lines[0]["text"])
+            else:
+                return lines
+    connector = "└─" if is_last else "├─"
+    text = " ".join(text)
+    lines.append(_to_line(parent_prefix, connector, text))
+    return lines
+
+
 def struct_specifier(node, parent_prefix="", is_last=False, is_root=False):
     lines = []
     if node.tag != "struct_specifier":
@@ -774,6 +807,46 @@ def struct_specifier(node, parent_prefix="", is_last=False, is_root=False):
             lines += xml2_flowchart(child, child_prefix, is_last=True)
     lines.insert(0, f"[struct {name}]")
     return lines
+
+
+def iterate_macro_head(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "iterate_macro_head":
+        return lines
+    _nodes = list(node.getchildren())
+    if len(_nodes) == 1:
+        return xml2_flowchart(_nodes[0], parent_prefix, is_last=is_last, is_root=False)
+    return lines
+
+
+def iterate_macro_body(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag!= "iterate_macro_body":
+        return lines
+    _nodes = list(node.getchildren())
+    for i, child in enumerate(_nodes):
+        is_last_child = i == len(_nodes) - 1
+        lines += xml2_flowchart(child, parent_prefix, is_last_child)
+    return lines
+
+
+def iterate_macro(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "iterate_macro":
+        return lines
+    # head
+    _node = node.xpath("./iterate_macro_head")[0]
+    _lines = xml2_flowchart(_node, parent_prefix, is_last=False)
+    if len(_lines) > 1:
+        return lines
+    head = _lines[0]["text"]
+    connector = "└─" if is_last else "├─"
+    lines.append(_to_line(parent_prefix, connector, head))
+    _node = node.xpath("./iterate_macro_body")[0]
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    lines += xml2_flowchart(_node, child_prefix, is_last=True)
+    return lines
+
 
 def preproc_if(node, parent_prefix="", is_last=False):
     if node.tag != "preproc_if":
@@ -850,14 +923,19 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "switch_statement": switch_statement,
         "case_statement": case_statement,
         "do_statement": do_statement,
+        "while_statement": while_statement,
         "type_descriptor": type_descriptor,
         "identifier": single_node,
         "break_statement": single_node,
         "continue_statement": single_node,
         "null": single_node,
         "bool_identifier": single_node,
+        "number_literal": single_node,
         "struct_specifier": struct_specifier,
         "field_declaration": field_declaration,
+        "iterate_macro": iterate_macro,
+        "iterate_macro_head": iterate_macro_head,
+        "iterate_macro_body": iterate_macro_body,
         "preproc_if": preproc_if,
         "preproc_elif": preproc_elif,
         "preproc_else": preproc_else,
