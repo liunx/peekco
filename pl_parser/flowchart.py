@@ -29,6 +29,7 @@ zh_tags = {
     "assignment_expression": "赋值表达式",
     "statement": "执行代码",
     "field_expression": "成员访问",
+    "field_declaration_list": "成员列表",
     "labeled_statement": "跳转点",
     "return_type": "返回类型",
     "iterate_macro": "迭代宏函数",
@@ -50,6 +51,7 @@ SINGLE_NODES = [
     "type_identifier",
     "type_qualifier",
     "storage_class_specifier",
+    "sized_type_specifier",
     "field_identifier",
     "struct_specifier",
     "enum_specifier",
@@ -750,6 +752,43 @@ def _condition_statement(node, parent_prefix="", is_last=False):
     return lines
 
 
+def field_declaration(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "field_declaration":
+        return lines
+    _node = node.xpath("./field_identifier")[0]
+    name = _node.text.strip()
+    types = []
+    for child in node.xpath("./types/*"):
+        if child.tag in SINGLE_NODES:
+            types.append(child.text.strip())
+        else:
+            _lines = xml2_flowchart(child, parent_prefix)
+            if len(_lines) == 1:
+                types.append(_lines[0]["text"])
+            else:
+                return lines
+    connector = "└─" if is_last else "├─"
+    text = " ".join(types) + f" {name}"
+    lines.append(_to_line(parent_prefix, connector, text))
+    return lines
+
+
+def struct_specifier(node, parent_prefix="", is_last=False, is_root=False):
+    lines = []
+    if node.tag != "struct_specifier":
+        return lines
+    if not is_root:
+        return lines
+    child_prefix = "   " * 0
+    for child in node.getchildren():
+        if child.tag in ["type_identifier"]:
+            name = child.text.strip()
+        else:
+            lines += xml2_flowchart(child, child_prefix, is_last=True)
+    lines.insert(0, f"[struct {name}]")
+    return lines
+
 def preproc_if(node, parent_prefix="", is_last=False):
     if node.tag != "preproc_if":
         return []
@@ -832,6 +871,8 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "continue_statement": single_node,
         "null": single_node,
         "bool_identifier": single_node,
+        "struct_specifier": struct_specifier,
+        "field_declaration": field_declaration,
         "preproc_if": preproc_if,
         "preproc_elif": preproc_elif,
         "preproc_else": preproc_else,
@@ -839,7 +880,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
     }
 
     if handler := handlers.get(node_tag):
-        if node_tag in ["function_definition", "declaration"]:
+        if node_tag in ["function_definition", "declaration", "struct_specifier"]:
             lines = handler(node, parent_prefix, is_last, is_root)
         else:
             lines = handler(node, parent_prefix, is_last)

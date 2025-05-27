@@ -14,13 +14,56 @@ class CParser(BaseParser):
         sbyte, ebyte = int(elem.attrib['start_byte']), int(elem.attrib['end_byte'])
         return self.source_bytes[sbyte:ebyte].decode("utf-8")
 
+    def field_declaration(self, xml):
+        if xml.tag != "field_declaration":
+            return None
+        result = {}
+        types = []
+        for child in xml.getchildren():
+            if res := self.identifier(child):
+                types.append({child.tag: res})
+            elif res := self.primitive_type(child):
+                types.append({child.tag: res})
+            elif res := self.struct_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.enum_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.type_identifier(child):
+                types.append({child.tag: res})
+            elif res := self.sized_type_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.type_qualifier(child):
+                types.append({child.tag: res})
+            elif res := self.error_expression(child):
+                types.append(res)
+            elif res := self.field_identifier(child):
+                result[child.tag] = res
+            elif res := self.pointer_declarator(child):
+                result["field_identifier"] = res["field_identifier"]
+                types.append({"asterisk": res["asterisk"]})
+        result["types"] = types
+        return result
+
+    def field_declaration_list(self, xml):
+        if xml.tag != "field_declaration_list":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if res := self.field_declaration(child):
+                result.append({child.tag: res})
+        return result
+
     def struct_specifier(self, xml):
         if xml.tag != "struct_specifier":
             return None
-        result = None
+        result = {}
         for child in xml.getchildren():
-            if (text := self.type_identifier(child)):
-                result = f"struct {text}"
+            if res := self.type_identifier(child):
+                result[child.tag] = res
+            elif res := self.field_declaration_list(child):
+                result[child.tag] = res
+        if len(result) == 1:
+            return f"struct {result['type_identifier']}"
         return result
 
     def enum_specifier(self, xml):
@@ -40,6 +83,9 @@ class CParser(BaseParser):
                 result[child.tag] = res
                 break
             elif (res := self.function_declarator(child)):
+                result[child.tag] = res
+                break
+            elif res := self.field_identifier(child):
                 result[child.tag] = res
                 break
         result["asterisk"] = "*" * count
@@ -1101,5 +1147,7 @@ class CParser(BaseParser):
             if res := self.function_definition(child):
                 result.append({child.tag: res})
             elif res := self.declaration(child):
+                result.append({child.tag: res})
+            elif res := self.struct_specifier(child):
                 result.append({child.tag: res})
         return result
