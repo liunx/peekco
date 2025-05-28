@@ -240,20 +240,22 @@ def subscript_expression(node, parent_prefix="", is_last=False):
     if _node.tag == "identifier":
         name = _node.text.strip()
     elif _node.tag == "field_expression":
-        _lines = xml2_flowchart(_node, parent_prefix, is_last=True, is_root=False)
+        _lines = xml2_flowchart(_node, parent_prefix, is_last)
         name = _lines[0]["text"]
     # 多维数组
     elif _node.tag == "subscript_expression":
-        _lines = xml2_flowchart(_node, parent_prefix, is_last=True, is_root=False)
+        _lines = xml2_flowchart(_node, parent_prefix, is_last)
         name = _lines[0]["text"]
     # 数组下标
     _node = node.xpath("./index/*")[0]
-    if _node.tag in ["identifier", "number_literal"]:
+    if _node.tag in SINGLE_NODES:
         index = _node.text.strip()
-    elif _node.tag == "field_expression":
-        _lines = xml2_flowchart(_node, parent_prefix, is_last=True, is_root=False)
-        index = _lines[0]["text"]
-
+    else:
+        _lines = xml2_flowchart(_node, parent_prefix, is_last=True)
+        if len(_lines) == 1:
+            index = _lines[0]["text"]
+        else:
+            return lines
     connector = "└─" if is_last else "├─"
     lines.append(
         {"prefix": parent_prefix, "connector": connector, "text": f"{name}[{index}]"}
@@ -407,27 +409,29 @@ def for_statement(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "for_statement":
         return lines
-    node_tag = zh_tags.get(node.tag, node.tag)
-    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    connector = "└─" if is_last else "├─"
-    lines.append({"prefix": parent_prefix, "connector": connector, "text": node_tag})
-    _node = node.xpath("./condition")[0]
-    lines += xml2_flowchart(_node, child_prefix)
-    _node = node.xpath("./statement")[0]
-    lines += xml2_flowchart(_node, child_prefix, is_last=True)
-    return lines
+    return _condition_and_statement(node, parent_prefix, is_last)
 
 
 def _condition_and_statement(node, parent_prefix="", is_last=False):
     lines = []
     # condition
-    _node = node.xpath("./condition/*")[0]
-    _lines = xml2_flowchart(_node, parent_prefix, is_last=False)
-    # 不满足单行合并的条件，就跳过
-    if len(_lines) > 1:
-        return lines
+    _node = node.xpath("./condition")[0]
+    text = []
+    for child in _node.getchildren():
+        if child.tag in SINGLE_NODES:
+            text.append(child.text.strip())
+        else:
+            _lines = xml2_flowchart(child, parent_prefix, is_last)
+            if len(_lines) == 1:
+                text.append(_lines[0]["text"])
+            else:
+                # can not merge to single line
+                return lines
     node_tag = zh_tags.get(node.tag, node.tag)
-    text = f"{node_tag}: {_lines[0]["text"]}"
+    if node.tag == "for_statement":
+        text = f"{node_tag}: " + "; ".join(text)
+    else:
+        text = f"{node_tag}: " + ", ".join(text)
     connector = "└─" if is_last else "├─"
     lines.append(_to_line(parent_prefix, connector, text))
     # if statement
@@ -548,60 +552,83 @@ def goto_statement(node, parent_prefix="", is_last=False):
     return [{"prefix": parent_prefix, "connector": connector, "text": f"goto {text}"}]
 
 
-def declaration(node, parent_prefix="", is_last=False, is_root=False):
+def array_declarator(node, parent_prefix="", is_last=False):
     lines = []
-    if node.tag != "declaration":
+    if node.tag != "array_declarator":
         return lines
-    types = []
-    # 获取类型信息
-    if _node := node.xpath("./storage_class_specifier"):
-        types.append(_node[0].text.strip())
-    if _node := node.xpath("./type_qualifier"):
-        types.append(_node[0].text.strip())
-    if _node := node.xpath("./type_specifier"):
-        types.append(_node[0].text.strip())
-    if _node := node.xpath("./type_identifier"):
-        types.append(_node[0].text.strip())
-    if _node := node.xpath("./sized_type_specifier"):
-        types.append(_node[0].text.strip())
-    if _node := node.xpath("./struct_specifier"):
-        types.append(_node[0].text.strip())
-    if _node := node.xpath("./enum_specifier"):
-        types.append(_node[0].text.strip())
-    if _node := node.xpath("./primitive_type"):
-        types.append(_node[0].text.strip())
-    if is_root:
-        child_prefix = parent_prefix
+    # name
+    _node = node.xpath("./array_name/*")[0]
+    if _node.tag in SINGLE_NODES:
+        name = _node.text.strip()
     else:
-        child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    # 获取变量信息
-    _nodes = node.xpath("./variables/*")
+        _lines = xml2_flowchart(_node, parent_prefix, is_last)
+        if len(_lines) == 1:
+            name = _lines[0]["text"]
+        else:
+            return lines
+    # dimensions
+    _nodes = node.xpath("./array_size_list/*")
+    _list = []
+    for child in _nodes:
+        if child.tag in SINGLE_NODES:
+            _list.append(child.text.strip())
+        else:
+            _lines = xml2_flowchart(child, parent_prefix, is_last)
+            if len(_lines) == 1:
+                _list.append(_lines[0]["text"])
+            else:
+                return lines
+    connector = "└─" if is_last else "├─"
+    text = f"{name}"
+    for l in _list:
+        text += f"[{l}]"
+    return [_to_line(parent_prefix, connector, text)]
+
+
+def _collapse_node(node, parent_prefix="", is_last=False):
+    lines = []
     text = []
-    for i, _node in enumerate(_nodes):
-        is_last_child = i == len(_nodes) - 1
-        connector = "└─" if is_last_child else "├─"
-        _lines = xml2_flowchart(_node, child_prefix, is_last=is_last_child)
+    _nodes = list(node.getchildren())
+    connector = "└─" if is_last else "├─"
+    for i, child in enumerate(_nodes):
+        is_child_last = i == len(_nodes) - 1
+        _lines = xml2_flowchart(child, parent_prefix, is_child_last)
         if len(_lines) == 1:
             text.append(_lines[0]["text"])
         else:
             if len(text) > 0:
-                lines.append(_to_line(child_prefix, connector, ", ".join(text)))
+                lines.append(_to_line(parent_prefix, connector, " ".join(text)))
                 text = []
             lines += _lines
-    # 构造输出
+    if len(text) > 0:
+        lines.append(_to_line(parent_prefix, connector, " ".join(text)))
+    return lines
+
+
+def declarator_type_list(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "declarator_type_list":
+        return lines
+    return _collapse_node(node, parent_prefix, is_last)
+
+
+def declarator_list(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "declarator_list":
+        return lines
+    return _collapse_node(node, parent_prefix, is_last)
+
+
+def declaration(node, parent_prefix="", is_last=False, is_root=False):
+    lines = []
+    if node.tag != "declaration":
+        return lines
     if is_root:
-        connector = "└─"
-    else:
-        connector = "└─" if is_last else "├─"
-    node_tag = zh_tags.get(node.tag, node.tag)
-    if len(lines) > 0:
-        text = " ".join(types)
-        lines.insert(0, _to_line(parent_prefix, connector, text))
-    else:
-        text = " ".join(types) + " " + ", ".join(text)
-        lines.append(_to_line( parent_prefix, connector, text))
-    if is_root:
-        lines.insert(0, f"[{node_tag}]")
+        node_tag = zh_tags.get(node.tag, node.tag)
+        lines.append(f"[{node_tag}]")
+        parent_prefix = ""
+        is_last = True
+    lines += _collapse_node(node, parent_prefix, is_last)
     return lines
 
 
@@ -798,7 +825,7 @@ def struct_specifier(node, parent_prefix="", is_last=False, is_root=False):
     if node.tag != "struct_specifier":
         return lines
     if not is_root:
-        return lines
+        return single_node(node, parent_prefix, is_last)
     child_prefix = "   " * 0
     for child in node.getchildren():
         if child.tag in ["type_identifier"]:
@@ -910,6 +937,9 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "sizeof_expression": sizeof_expression,
         "initializer_pair": initializer_pair,
         "declaration": declaration,
+        "declarator_type_list": declarator_type_list,
+        "declarator_list": declarator_list,
+        "array_declarator": array_declarator,
         "variable": variable,
         "init_declarator": init_declarator,
         "goto_statement": goto_statement,
@@ -925,12 +955,15 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "do_statement": do_statement,
         "while_statement": while_statement,
         "type_descriptor": type_descriptor,
+        # single node
         "identifier": single_node,
         "break_statement": single_node,
         "continue_statement": single_node,
         "null": single_node,
         "bool_identifier": single_node,
         "number_literal": single_node,
+        "type_qualifier": single_node,
+        "primitive_type": single_node,
         "struct_specifier": struct_specifier,
         "field_declaration": field_declaration,
         "iterate_macro": iterate_macro,

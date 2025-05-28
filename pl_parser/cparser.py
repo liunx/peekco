@@ -229,6 +229,10 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.sizeof_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
+        elif res := self.cast_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.subscript_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled right operand: {right_operand.tag}")
         return result
@@ -270,6 +274,8 @@ class CParser(BaseParser):
         elif (res := self.field_expression(left_operand)):
             result["left_operand"] = {left_operand.tag: res}
         elif (res := self.pointer_expression(left_operand)):
+            result["left_operand"] = {left_operand.tag: res}
+        elif res := self.subscript_expression(left_operand):
             result["left_operand"] = {left_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {left_operand.tag}")
@@ -367,6 +373,8 @@ class CParser(BaseParser):
             elif (res := self.argument_list(child)):
                 result[child.tag] = res
             elif res := self.parenthesized_expression(child):
+                result[child.tag] = res
+            elif res := self.subscript_expression(child):
                 result[child.tag] = res
         return result
 
@@ -483,6 +491,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.storage_class_specifier(child):
                 result.append({child.tag: res})
+            elif res := self.subscript_expression(child):
+                result.append({child.tag: res})
         return result
 
     def conditional_expresstion(self, xml):
@@ -533,6 +543,8 @@ class CParser(BaseParser):
             elif (res := self.identifier(child)):
                 _list.append({child.tag: res})
             elif (res := self.number_literal(child)):
+                _list.append({child.tag: res})
+            elif res := self.binary_expression(child):
                 _list.append({child.tag: res})
         result["array_expression"] = _list[0]
         result["index"] = _list[1]
@@ -693,10 +705,12 @@ class CParser(BaseParser):
             for _child in child.getchildren():
                 if _child.tag in ["identifier", "number_literal"]:
                     res.append({_child.tag: self._text(_child)})
+                elif _res := self.binary_expression(_child):
+                    res.append({_child.tag: _res})
             result.append(res)
         # 调整顺序
         res = list(self.flatten(result[::-1]))
-        return {"dimension": res[1:], "name": res[0]}
+        return {"array_size_list": res[1:], "array_name": res[0]}
 
     def initializer_list(self, xml):
         if xml.tag != "initializer_list":
@@ -756,58 +770,34 @@ class CParser(BaseParser):
     def declaration(self, xml):
         if xml.tag != "declaration":
             return None
-        result = {}
-        variables = []
-        primitive_type = []
-        storage_class_specifier = []
-        type_identifier = []
-        type_qualifier = []
-        sized_type_specifier = []
+        types = []
+        declarator = []
         for child in xml.getchildren():
-            # 变量名
-            if (text := self.identifier(child)):
-                variables.append({"variable": {child.tag: text}})
-            # 基本类型
-            if (text := self.primitive_type(child)):
-                primitive_type.append(text)
-            # 存储类型
-            elif (text := self.storage_class_specifier(child)):
-                storage_class_specifier.append(text)
-            elif (text := self.sized_type_specifier(child)):
-                sized_type_specifier.append(text)
-            # 自定义类型
-            elif (text := self.type_identifier(child)):
-                type_identifier.append(text)
-            elif (res := self.type_qualifier(child)):
-                type_qualifier.append(res)
-            # struct 类型
-            elif (res := self.struct_specifier(child)):
-                result[child.tag] = res
-            # enum 类型
+            # types
+            if res := self.primitive_type(child):
+                types.append({child.tag: res})
+            elif res := self.storage_class_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.type_identifier(child):
+                types.append({child.tag: res})
+            elif res := self.sized_type_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.type_qualifier(child):
+                types.append({child.tag: res})
+            elif res := self.struct_specifier(child):
+                types.append({child.tag: res})
             elif res := self.enum_specifier(child):
-                result[child.tag] = res
-            # 指针类型
-            elif (res := self.pointer_declarator(child)):
-                variables.append({"variable": {child.tag: res}})
-            # 数组类型
-            elif (res := self.array_declarator(child)):
-                variables.append(res)
-            # 初始化
-            elif (res := self.init_declarator(child)):
-                variables.append({"variable": {child.tag: res}})
-        if variables:
-            result["variables"] = variables
-        if type_qualifier:
-            result["type_qualifier"] = " ".join(type_qualifier)
-        if primitive_type:
-            result["primitive_type"] = " ".join(primitive_type)
-        if storage_class_specifier:
-            result["storage_class_specifier"] = " ".join(storage_class_specifier)
-        if type_identifier:
-            result["type_identifier"] = " ".join(type_identifier)
-        if sized_type_specifier:
-            result["sized_type_specifier"] = " ".join(sized_type_specifier)
-        return result
+                types.append({child.tag: res})
+            # declarators
+            elif res := self.identifier(child):
+                declarator.append({child.tag: res})
+            elif res := self.pointer_declarator(child):
+                declarator.append({child.tag: res})
+            elif res := self.array_declarator(child):
+                declarator.append({child.tag: res})
+            elif res := self.init_declarator(child):
+                declarator.append({child.tag: res})
+        return {"declarator_type_list": types, "declarator_list": declarator}
 
     def if_statement(self, xml):
         if xml.tag != "if_statement":
@@ -867,14 +857,14 @@ class CParser(BaseParser):
         if xml.tag != "for_statement":
             return None
         result = {}
-        condition = {}
+        condition = []
         for child in xml.getchildren():
             if (res := self.assignment_expression(child)):
-                condition[child.tag] = res
+                condition.append({child.tag: res})
             elif (res := self.binary_expression(child)):
-                condition[child.tag] = res
+                condition.append({child.tag: res})
             elif (res := self.update_expression(child)):
-                condition[child.tag] = res
+                condition.append({child.tag: res})
             elif (res := self.compound_statement(child)):
                 result["statement"] = res
         result["condition"] = condition
