@@ -62,8 +62,6 @@ class CParser(BaseParser):
                 result[child.tag] = res
             elif res := self.field_declaration_list(child):
                 result[child.tag] = res
-        if len(result) == 1:
-            return f"struct {result['type_identifier']}"
         return result
 
     def union_specifier(self, xml):
