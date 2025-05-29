@@ -585,7 +585,7 @@ def array_declarator(node, parent_prefix="", is_last=False):
     return [_to_line(parent_prefix, connector, text)]
 
 
-def _collapse_node(node, parent_prefix="", is_last=False):
+def _collapse_node(node, parent_prefix="", is_last=False, separator=" "):
     lines = []
     text = []
     _nodes = list(node.getchildren())
@@ -599,12 +599,12 @@ def _collapse_node(node, parent_prefix="", is_last=False):
             text.append(_lines[0]["text"])
         else:
             if len(text) > 0:
-                lines.append(_to_line(parent_prefix, previous_connector, " ".join(text)))
+                lines.append(_to_line(parent_prefix, previous_connector, separator.join(text)))
                 text = []
             lines += _lines
         previous_connector = current_connector
     if len(text) > 0:
-        lines.append(_to_line(parent_prefix, connector, " ".join(text)))
+        lines.append(_to_line(parent_prefix, connector, separator.join(text)))
     return lines
 
 
@@ -639,21 +639,15 @@ def parameter_list(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "parameter_list":
         return lines
-    _nodes = [child for child in node.getchildren()]
-    parameters = [CIRCLE_NUMBERS[i] for i in range(len(_nodes))]
-    for i, _node in enumerate(_nodes):
-        is_last_child = i == len(_nodes) - 1
-        child_prefix = parent_prefix + (INDENT_LAST if is_last_child else INDENT_CONT)
-        _lines = xml2_flowchart(_node, child_prefix, is_last=is_last_child)
-        if len(_lines) == 1:
-            parameters[i] = _lines[0]["text"]
-        else:
-            _lines[1]["text"] = f"{parameters[i]} {_lines[1]['text']}"
-            lines += _lines
-    connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
-    text = f"{node_tag}: " + ", ".join(parameters)
-    lines.insert(0, {"prefix": parent_prefix, "connector": connector, "text": text})
+    child_prefix = _child_prefix(parent_prefix, is_last)
+    _lines = _collapse_node(node, child_prefix, is_last, ", ")
+    connector = _connector(is_last)
+    if len(_lines) == 1:
+        text = f"{node_tag}: " + _lines[0]["text"]
+        return [_to_line(parent_prefix, connector, text)]
+    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines += _lines
     return lines
 
 
@@ -667,21 +661,15 @@ def return_type(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "return_type":
         return lines
-    text = []
-    for child in node.getchildren():
-        if child.tag in SINGLE_NODES:
-            text.append(child.text.strip())
-        else:
-            _lines = xml2_flowchart(child, parent_prefix)
-            if len(_lines) == 1:
-                text.append(_lines[0]["text"])
-            else:
-                return lines
-
-    connector = "└─" if is_last else "├─"
     node_tag = zh_tags.get(node.tag, node.tag)
-    text = f"{node_tag}: " + " ".join(text)
-    lines.append(_to_line(parent_prefix, connector, text))
+    child_prefix = _child_prefix(parent_prefix, is_last)
+    _lines = _collapse_node(node, child_prefix, is_last)
+    connector = _connector(is_last)
+    if len(_lines) == 1:
+        text = f"{node_tag}: " + _lines[0]["text"]
+        return [_to_line(parent_prefix, connector, text)]
+    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines += _lines
     return lines
 
 
