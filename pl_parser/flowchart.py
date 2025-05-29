@@ -14,6 +14,8 @@ zh_tags = {
     "false_expr": "假值表达式",
     "call_expression": "调用函数",
     "declaration": "变量声明",
+    "declarator_list": "变量列表",
+    "init_declarator": "变量初始化",
     "variables": "变量列表",
     "variable": "变量",
     "parameter_list": "参数列表",
@@ -41,6 +43,9 @@ zh_tags = {
     "initializer_list": "初始化列表",
     "preproc_if": "#如果",
     "preproc_ifdef": "#如果定义",
+    "#if": "#如果",
+    "#ifdef": "#如果定义",
+    "#ifndef": "#如果未定义",
     "preproc_elif": "#或者",
     "preproc_else": "#否则",
 }
@@ -59,12 +64,14 @@ SINGLE_NODES = [
     "enum_specifier",
     "abstract_pointer_declarator",
     "string_literal",
+    "char_literal",
     "number_literal",
     "null",
     "asterisk",
     "bool_identifier",
     "break_statement",
     "continue_statement",
+    "default",
 ]
 
 CIRCLE_NUMBERS = ["➊", "➋", "➌", "➍", "➎", "➏", "➐", "➑", "➒", "➓"]
@@ -122,6 +129,12 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, is_field=False):
         connector = "└─" if is_last else "├─"
         lines.append(_to_line(parent_prefix, connector, text))
     return lines
+
+
+def concatenated_string(node, parent_prefix="", is_last=False):
+    if node.tag != "concatenated_string":
+        return []
+    return _collapse_node(node, parent_prefix, is_last, separator=" ")
 
 
 def field_expression(node, parent_prefix="", is_last=False):
@@ -510,9 +523,17 @@ def variable(node, parent_prefix="", is_last=False):
 
 
 def init_declarator(node, parent_prefix="", is_last=False):
+    lines = []
     if node.tag != "init_declarator":
-        return []
-    return _lhs_op_rhs(node, parent_prefix, is_last)
+        return lines
+    _lines = _lhs_op_rhs(node, parent_prefix, is_last)
+    if len(_lines) == 1:
+        return _lines
+    node_tag = zh_tags.get(node.tag, node.tag)
+    connector = _connector(is_last)
+    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines += _lines
+    return lines
 
 
 def initializer_pair(node, parent_prefix="", is_last=False):
@@ -579,9 +600,10 @@ def array_declarator(node, parent_prefix="", is_last=False):
             else:
                 return lines
     connector = "└─" if is_last else "├─"
-    text = f"{name}"
+    text = f"{name}["
     for l in _list:
-        text += f"[{l}]"
+        text += f"{l}"
+    text += "]"
     return [_to_line(parent_prefix, connector, text)]
 
 
@@ -612,14 +634,30 @@ def declarator_type_list(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "declarator_type_list":
         return lines
-    return _collapse_node(node, parent_prefix, is_last)
+    child_prefix = _child_prefix(parent_prefix, is_last)
+    _lines = _collapse_node(node, child_prefix, is_last)
+    if len(_lines) == 1:
+        return _lines
+    node_tag = zh_tags.get(node.tag, node.tag)
+    connector = _connector(is_last)
+    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines += _lines
+    return lines
 
 
 def declarator_list(node, parent_prefix="", is_last=False):
     lines = []
     if node.tag != "declarator_list":
         return lines
-    return _collapse_node(node, parent_prefix, is_last)
+    child_prefix = _child_prefix(parent_prefix, is_last)
+    _lines = _collapse_node(node, child_prefix, is_last, ", ")
+    if len(_lines) == 1:
+        return _lines
+    node_tag = zh_tags.get(node.tag, node.tag)
+    connector = _connector(is_last)
+    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines += _lines
+    return lines
 
 
 def declaration(node, parent_prefix="", is_last=False, is_root=False):
@@ -730,7 +768,11 @@ def _condition_statement(node, parent_prefix="", is_last=False):
     # 不满足单行合并的条件，就跳过
     if len(_lines) > 1:
         return lines
-    node_tag = zh_tags.get(node.tag, node.tag)
+    if _node := node.xpath("./text"):
+        text = _node[0].text.strip()
+        node_tag = zh_tags.get(text, text)
+    else:
+        node_tag = zh_tags.get(node.tag, node.tag)
     text = f"{node_tag}: {_lines[0]["text"]}"
     connector = "└─" if is_last else "├─"
     lines.append(_to_line(parent_prefix, connector, text))
@@ -856,6 +898,19 @@ def preproc_ifdef(node, parent_prefix="", is_last=False):
     return _condition_statement(node, parent_prefix, is_last)
 
 
+def preproc_defined(node, parent_prefix="", is_last=False):
+    lines = []
+    if node.tag != "preproc_defined":
+        return lines
+    _lines = _collapse_node(node, parent_prefix, is_last)
+    if len(_lines) == 1:
+        text = f"defined({_lines[0]['text']})"
+        connector = _connector(is_last)
+        return [_to_line(parent_prefix, connector, text)]
+    lines += _lines
+    return lines
+
+
 def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
     """将XML节点转换为文本流程图"""
     lines = []
@@ -906,11 +961,15 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "null": single_node,
         "bool_identifier": single_node,
         "number_literal": single_node,
+        "char_literal": single_node,
+        "string_literal": single_node,
+        "concatenated_string": concatenated_string,
         "type_qualifier": single_node,
         "type_identifier": single_node,
         "field_identifier": single_node,
         "primitive_type": single_node,
         "asterisk": single_node,
+        "default": single_node,
         "storage_class_specifier": single_node,
         "sized_type_specifier": single_node,
         "struct_specifier": struct_specifier,
@@ -922,6 +981,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "preproc_elif": preproc_elif,
         "preproc_else": preproc_else,
         "preproc_ifdef": preproc_ifdef,
+        "preproc_defined": preproc_defined,
     }
 
     if handler := handlers.get(node_tag):
