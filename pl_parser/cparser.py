@@ -646,6 +646,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.type_qualifier(child):
                 result.append({child.tag: res})
+            elif res := self.function_declarator(child):
+                result.append({child.tag: res})
             elif res := self.error_expression(child):
                 result.append(res)
         return result
@@ -661,7 +663,7 @@ class CParser(BaseParser):
             return None
         for child in xml.getchildren():
             if (res := self.parameter_declaration(child)):
-                result.append({"parameter": res})
+                result.append({child.tag: res})
             # 省略号
             if (res := self.variadic_parameter(child)):
                 result.append(res)
@@ -670,17 +672,14 @@ class CParser(BaseParser):
     def parenthesized_declarator(self, xml):
         if xml.tag != "parenthesized_declarator":
             return None
-        result = {}
+        result = []
         for child in xml.getchildren():
-            if (res := self.pointer_declarator(child)):
-                result["pointer_declarator"] = "".join(res[:-1])
-                elem = res[-1]
-                # 处理函数类型
-                if (res := self.function_declarator(elem)):
-                    if res.get("identifier"):
-                        result["identifier"] = res["identifier"]
-                    if res.get("parameter_list"):
-                        result["parameter_list"] = res["parameter_list"]
+            if res := self.identifier(child):
+                result.append({child.tag: res})
+            elif res := self.pointer_declarator(child):
+                result.append({child.tag: res})
+            elif res := self.function_declarator(child):
+                result.append({child.tag: res})
         return result
 
     def function_declarator(self, xml):
@@ -690,13 +689,13 @@ class CParser(BaseParser):
         for child in xml.getchildren():
             # 返回函数类型
             if (res := self.parenthesized_declarator(child)):
-                result["parenthesized_declarator"] = res
+                result[child.tag] = res
             # 参数列表
             elif (res := self.parameter_list(child)):
-                result["parameter_list"] = res
+                result[child.tag] = res
             # 函数名
             elif (text := self.identifier(child)):
-                result["identifier"] = text
+                result[child.tag] = text
         return result
 
     def init_declarator(self, xml):
@@ -801,6 +800,10 @@ class CParser(BaseParser):
             result = {node.tag: res}
         elif res := self.conditional_expresstion(node):
             result = {node.tag: res}
+        elif res := self.sizeof_expression(node):
+            result = {node.tag: res}
+        else:
+            raise ValueError(f"Unhandled node: {node.tag}")
         return result
 
     def initializer_pair(self, xml):
