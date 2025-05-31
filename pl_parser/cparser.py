@@ -623,6 +623,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.concatenated_string(child):
                 result.append({child.tag: res})
+        if not result:
+            return [{"blank_type": ""}]
         return result
 
     def parameter_declaration(self, xml):
@@ -736,6 +738,10 @@ class CParser(BaseParser):
         elif res := self.bool_identifier(right_operand):
             result["right_operand"] = {"bool_identifier": res}
         elif res := self.cast_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.unary_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.sizeof_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {right_operand.tag}")
