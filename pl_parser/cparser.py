@@ -819,7 +819,7 @@ class CParser(BaseParser):
             return None
         result = {}
         lhs, op, rhs = [child for child in xml.getchildren()]
-        result["left_operand"] = self._text(lhs)
+        result["left_operand"] = {lhs.tag: self._text(lhs)}
         # 操作符
         result["operator"] = self._text(op)
         # 右值
