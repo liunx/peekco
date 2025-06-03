@@ -512,7 +512,8 @@ def return_statement(node, parent_prefix="", is_last=False):
 
 def single_node(node, parent_prefix="", is_last=False):
     connector = _connector(is_last)
-    return [_to_line(parent_prefix, connector, node.text.strip())]
+    text = node.text.strip() if node.text else ""
+    return [_to_line(parent_prefix, connector, text)]
 
 
 def function_definition(node, parent_prefix="", is_last=False, is_root=False):

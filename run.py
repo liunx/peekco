@@ -59,9 +59,9 @@ def main():
     parser.add_argument(
         "-l",
         "--lang",
-        choices=["c", "py"],
+        choices=["c", "py", "xml"],
         default="c",
-        help="Choose language parser: 'c' for C language, 'py' for Python",
+        help="Choose language parser: 'c' for C language, 'py' for Python, 'xml' for XML.",
     )
     args = parser.parse_args()
 
@@ -74,9 +74,11 @@ def main():
     if args.lang == "py":
         parser_instance = PyParser()
         parser_instance.set_source_code(source_code)
-    else:
+    elif args.lang == "c":
         parser_instance = CParser()
         parser_instance.set_source_code(source_code)
+    elif args.lang == "xml":
+        parser_instance = etree.parse(args.source)
 
     # 可选：打印 AST 结构
     if args.ast:
@@ -108,12 +110,15 @@ def main():
         return
     # 可选：生成文本流程图
     if args.flowchart:
-        _nodes = parser_instance.parse()
-        for _node in _nodes:
-            xml_root = build_xml(_node)
-            tree = etree.ElementTree(xml_root)
-            flowchart = xml2_flowchart(tree.getroot(), is_root=True)
-            show_flowchart(flowchart)
+        if args.lang != "xml":
+            _nodes = parser_instance.parse()
+            for _node in _nodes:
+                xml_root = build_xml(_node)
+                tree = etree.ElementTree(xml_root)
+        else:
+            tree = parser_instance
+        flowchart = xml2_flowchart(tree.getroot(), is_root=True)
+        show_flowchart(flowchart)
 
 
 if __name__ == "__main__":
