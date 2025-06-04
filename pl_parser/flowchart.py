@@ -83,9 +83,10 @@ def _connector(is_last):
 def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" "):
     lines = []
     text = []
+    child_prefix = _child_prefix(parent_prefix, is_last)
     # left operand
     _node = node.xpath("./left_operand")[0]
-    _lines = _node_to_lines(_node, parent_prefix, is_last)
+    _lines = _node_to_lines(_node, child_prefix)
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
     else:
@@ -95,18 +96,21 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" "):
     text.append(_node.text.strip())
     # right operand
     _node = node.xpath("./right_operand")[0]
-    _lines = _node_to_lines(_node, parent_prefix, is_last)
+    _lines = _node_to_lines(_node, child_prefix, is_last=True)
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
     else:
         if len(text) > 0:
             text = " ".join(text)
-            lines.append(_to_line(parent_prefix, SYMBOL_CONT, text))
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, text))
             text = []
         lines += _lines
     if len(text) > 0:
         connector = _connector(is_last)
-        return [_to_line(parent_prefix, connector, sep.join(text))]
+        if len(lines) > 0:
+            lines.append(_to_line(child_prefix, SYMBOL_STOP, sep.join(text)))
+        else:
+            lines.append(_to_line(parent_prefix, connector, sep.join(text)))
     return lines
 
 
@@ -661,6 +665,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         "declaration": declaration,
         "declarator_type_list": declarator_type_list,
         "declarator_list": declarator_list,
+        "declarator": _node_to_lines,
         "array_declarator": array_declarator,
         "init_declarator": init_declarator,
         "goto_statement": goto_statement,
