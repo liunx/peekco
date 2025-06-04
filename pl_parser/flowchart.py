@@ -234,10 +234,25 @@ def assignment_expression(node, parent_prefix="", is_last=False):
 
 def pointer_declarator(node, parent_prefix="", is_last=False):
     lines = []
-    connector = SYMBOL_STOP if is_last else SYMBOL_CONT
-    text = node.xpath("./asterisk")[0].text.strip()
-    text += node.xpath("./identifier")[0].text.strip()
-    lines.append({"prefix": parent_prefix, "connector": connector, "text": text})
+    text = []
+    child_prefix = _child_prefix(parent_prefix, is_last)
+    # asterisk
+    _node = node.xpath("./asterisk")[0]
+    text.append(_node.text.strip())
+    # declarator
+    _node = node.xpath("./declarator")[0]
+    _lines = _node_to_lines(_node, child_prefix, is_last=True)
+    if len(_lines) == 1:
+        text.append(_lines[0]["text"])
+    else:
+        if len(text) > 0:
+            text = " ".join(text)
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, text))
+            text = []
+        lines += _lines
+    if len(text) > 0:
+        text = "".join(text)
+        lines.append(_to_line(parent_prefix, SYMBOL_STOP, text))
     return lines
 
 

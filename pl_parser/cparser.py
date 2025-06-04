@@ -83,19 +83,21 @@ class CParser(BaseParser):
             return None
         result = {}
         count = 0
+        declarator = None
         for child in xml.iter():
             if child.tag == xml.tag:
                 count += 1
             elif (res := self.identifier(child)):
-                result[child.tag] = res
+                declarator = {child.tag: res}
                 break
             elif (res := self.function_declarator(child)):
-                result[child.tag] = res
+                declarator = {child.tag: res}
                 break
             elif res := self.field_identifier(child):
-                result[child.tag] = res
+                declarator = {child.tag: res}
                 break
         result["asterisk"] = "*" * count
+        result["declarator"] = declarator
         return result
 
     def identifier(self, xml):
