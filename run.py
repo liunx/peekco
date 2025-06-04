@@ -115,10 +115,13 @@ def main():
             for _node in _nodes:
                 xml_root = build_xml(_node)
                 tree = etree.ElementTree(xml_root)
+                flowchart = xml2_flowchart(tree.getroot(), is_root=True)
+                show_flowchart(flowchart)
         else:
-            tree = parser_instance
-        flowchart = xml2_flowchart(tree.getroot(), is_root=True)
-        show_flowchart(flowchart)
+            tree = parser_instance.getroot()
+            for child in tree.getchildren():
+                flowchart = xml2_flowchart(child, is_root=True)
+                show_flowchart(flowchart)
 
 
 if __name__ == "__main__":

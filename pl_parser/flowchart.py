@@ -72,6 +72,10 @@ CIRCLE_EMOJIS = {
 
 
 # Helper functions
+def get_color_emoji(color):
+    return CIRCLE_EMOJIS.get(color, "")
+
+
 def _child_prefix(parent_prefix, is_last):
     return parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
 
@@ -114,8 +118,8 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" "):
     return lines
 
 
-def _to_line(prefix, connector, text):
-    return {"prefix": prefix, "connector": connector, "text": text}
+def _to_line(prefix, connector, text, attrib={}):
+    return {"prefix": prefix, "connector": connector, "text": text, "attrib": attrib}
 
 
 def _op_operand(node, parent_prefix="", is_last=False, sep=""):
@@ -170,7 +174,10 @@ def _collapse_node(node, parent_prefix="", is_last=False, sep=" "):
         current_connector = SYMBOL_STOP if is_child_last else SYMBOL_CONT
         _lines = xml2_flowchart(child, parent_prefix, is_child_last)
         if len(_lines) == 1:
-            text.append(_lines[0]["text"])
+            if attrib := _lines[0].get("attrib"):
+                lines += _lines
+            else:
+                text.append(_lines[0]["text"])
         else:
             if len(text) > 0:
                 lines.append(_to_line(parent_prefix, previous_connector, sep.join(text)))
@@ -196,7 +203,8 @@ def _node_to_lines(node, parent_prefix="", is_last=False, sep=" ", with_tag=Fals
         if with_tag:
             text += f"{node_tag}: "
         text += lines[0]["text"]
-        return [_to_line(parent_prefix, connector, text)]
+        attrib = lines[0]["attrib"]
+        return [_to_line(parent_prefix, connector, text, attrib)]
     lines.insert(0, _to_line(parent_prefix, connector, node_tag))
     return lines
 
@@ -532,7 +540,7 @@ def return_statement(node, parent_prefix="", is_last=False):
 def single_node(node, parent_prefix="", is_last=False):
     connector = _connector(is_last)
     text = node.text.strip() if node.text else ""
-    return [_to_line(parent_prefix, connector, text)]
+    return [_to_line(parent_prefix, connector, text, node.attrib)]
 
 
 def function_definition(node, parent_prefix="", is_last=False, is_root=False):

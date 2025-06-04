@@ -41,7 +41,7 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.pointer_declarator(child):
                 result.append({"asterisk": res["asterisk"]})
-                result.append({"field_identifier": res["field_identifier"]})
+                result.append({"declarator": res["declarator"]})
         return result
 
     def field_declaration_list(self, xml):
@@ -1145,7 +1145,7 @@ class CParser(BaseParser):
                 types.append({child.tag: res})
             elif res := self.pointer_declarator(child):
                 types.append({"asterisk": res["asterisk"]})
-                fun = res["function_declarator"]
+                fun = res["declarator"]["function_declarator"]
             elif res := self.error_expression(child):
                 types.append(res)
             elif res := self.function_declarator(child):
