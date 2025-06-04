@@ -147,8 +147,13 @@ def _condition_and_statement(node, parent_prefix="", is_last=False):
     sep = ", "
     if node.tag == "for_statement":
         sep = "; "
-    _lines = _node_to_lines(_node, child_prefix, sep=sep)
-    if len(_lines) == 1:
+    # condition may empty!
+    _lines = []
+    if len(_node) > 0:
+        _lines = _node_to_lines(_node, child_prefix, sep=sep)
+    if len(_lines) == 0:
+        lines.append(_to_line(parent_prefix, connector, node_tag))
+    elif len(_lines) == 1:
         text = f"{node_tag}: {_lines[0]['text']}"
         lines.append(_to_line(parent_prefix, connector, text))
     else:
@@ -363,7 +368,7 @@ def sizeof_expression(node, parent_prefix="", is_last=False):
 def type_descriptor(node, parent_prefix="", is_last=False):
     lines = _node_to_lines(node, parent_prefix, is_last)
     if len(lines) == 1:
-        lines[0]["text"] = f"{lines[0]['text']}"
+        lines[0]["text"] = f"({lines[0]['text']})"
     return lines
 
 
@@ -622,9 +627,12 @@ def preproc_else(node, parent_prefix="", is_last=False):
     connector = _connector(is_last)
     child_prefix = _child_prefix(parent_prefix, is_last)
     lines.append(_to_line(parent_prefix, connector, node_tag))
-    # if statement
+    # statement
     _node = node.xpath("./statement")[0]
-    lines += _node_to_lines(_node, child_prefix, is_last=True)
+    _nodes = list(_node.getchildren())
+    for i, child in enumerate(_nodes):
+        is_child_last = i == len(_nodes) - 1
+        lines += xml2_flowchart(child, child_prefix, is_last=is_child_last)
     return lines
 
 

@@ -316,7 +316,7 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif (res := self.call_expression(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
-        elif (res := self.conditional_expresstion(right_operand)):
+        elif (res := self.conditional_expression(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
         elif (res := self.unary_expression(right_operand)):
             result["right_operand"] = {right_operand.tag: res}
@@ -468,7 +468,7 @@ class CParser(BaseParser):
                 result[child.tag] = res
             elif res := self.number_literal(child):
                 result[child.tag] = res
-            elif res := self.conditional_expresstion(child):
+            elif res := self.conditional_expression(child):
                 result[child.tag] = res
         return result
 
@@ -531,7 +531,7 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
         return result
 
-    def conditional_expresstion(self, xml):
+    def conditional_expression(self, xml):
         if xml.tag != "conditional_expression":
             return None
         result = {}
@@ -624,6 +624,8 @@ class CParser(BaseParser):
             elif res := self.cast_expression(child):
                 result.append({child.tag: res})
             elif res := self.concatenated_string(child):
+                result.append({child.tag: res})
+            elif res := self.conditional_expression(child):
                 result.append({child.tag: res})
         if not result:
             return [{"blank_type": ""}]
@@ -745,7 +747,7 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.sizeof_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
-        elif res := self.conditional_expresstion(right_operand):
+        elif res := self.conditional_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {right_operand.tag}")
@@ -808,7 +810,7 @@ class CParser(BaseParser):
             result = {node.tag: res}
         elif res := self.call_expression(node):
             result = {node.tag: res}
-        elif res := self.conditional_expresstion(node):
+        elif res := self.conditional_expression(node):
             result = {node.tag: res}
         elif res := self.sizeof_expression(node):
             result = {node.tag: res}
