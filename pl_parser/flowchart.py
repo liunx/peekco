@@ -57,17 +57,16 @@ INDENT_CONT = "│  "
 SYMBOL_CONT = "├─"
 SYMBOL_STOP = "└─"
 
-CIRCLE_NUMBERS = ["➊", "➋", "➌", "➍", "➎", "➏", "➐", "➑", "➒", "➓"]
 CIRCLE_EMOJIS = {
-    "Red": "🔴",  # U+1F534 Red Circle
-    "Orange": "🟠",  # U+1F7E0 Orange Circle
-    "Yellow": "🟡",  # U+1F7E1 Yellow Circle
-    "Green": "🟢",  # U+1F7E2 Green Circle
-    "Blue": "🔵",  # U+1F535 Blue Circle
-    "Purple": "🟣",  # U+1F7E3 Purple Circle
-    "Brown": "🟤",  # U+1F7E4 Brown Circle
-    "Black": "⚫️",  # U+26AB Black Circle
-    "White": "⚪️",  # U+26AA White Circle
+    "red": "🔴",
+    "orange": "🟠",
+    "yellow": "🟡",
+    "green": "🟢",
+    "blue": "🔵",
+    "purple": "🟣",
+    "brown": "🟤",
+    "black": "⚫️",
+    "white": "⚪️",
 }
 
 
@@ -124,6 +123,7 @@ def _to_line(prefix, connector, text, attrib={}):
 
 def _op_operand(node, parent_prefix="", is_last=False, sep=""):
     text = []
+    lines = []
     # operator
     text.append(node.xpath("./operator")[0].text.strip())
     # operand
@@ -131,10 +131,12 @@ def _op_operand(node, parent_prefix="", is_last=False, sep=""):
     _lines = _node_to_lines(_node, parent_prefix, is_last=True)
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
-        text = sep.join(text)
-        return [_to_line(parent_prefix, SYMBOL_STOP, text)]
-    lines = [_to_line(parent_prefix, SYMBOL_CONT, text[0])]
-    return lines + _lines
+    else:
+        lines += _lines
+    if len(text) > 0:
+        connector = _connector(is_last)
+        lines.append(_to_line(parent_prefix, connector, sep.join(text)))
+    return lines
 
 
 def _condition_and_statement(node, parent_prefix="", is_last=False):
@@ -179,10 +181,7 @@ def _collapse_node(node, parent_prefix="", is_last=False, sep=" "):
         current_connector = SYMBOL_STOP if is_child_last else SYMBOL_CONT
         _lines = xml2_flowchart(child, parent_prefix, is_child_last)
         if len(_lines) == 1:
-            if attrib := _lines[0].get("attrib"):
-                lines += _lines
-            else:
-                text.append(_lines[0]["text"])
+            text.append(_lines[0]["text"])
         else:
             if len(text) > 0:
                 lines.append(_to_line(parent_prefix, previous_connector, sep.join(text)))
