@@ -83,13 +83,13 @@ def _connector(is_last):
     return SYMBOL_STOP if is_last else SYMBOL_CONT
 
 
-def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" "):
+def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" ", path=""):
     lines = []
     text = []
     child_prefix = _child_prefix(parent_prefix, is_last)
     # left operand
     _node = node.xpath("./left_operand")[0]
-    _lines = _node_to_lines(_node, child_prefix)
+    _lines = _node_to_lines(_node, child_prefix, path=path+"/1")
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
     else:
@@ -99,29 +99,29 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" "):
     text.append(_node.text.strip())
     # right operand
     _node = node.xpath("./right_operand")[0]
-    _lines = _node_to_lines(_node, child_prefix, is_last=True)
+    _lines = _node_to_lines(_node, child_prefix, is_last=True, path=path+"/2")
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
     else:
         if len(text) > 0:
             text = " ".join(text)
-            lines.append(_to_line(child_prefix, SYMBOL_CONT, text))
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, text, path=path+"/1"))
             text = []
         lines += _lines
     if len(text) > 0:
         connector = _connector(is_last)
         if len(lines) > 0:
-            lines.append(_to_line(child_prefix, SYMBOL_STOP, sep.join(text)))
+            lines.append(_to_line(child_prefix, SYMBOL_STOP, sep.join(text), path=path+"/2"))
         else:
-            lines.append(_to_line(parent_prefix, connector, sep.join(text)))
+            lines.append(_to_line(parent_prefix, connector, sep.join(text), path=path))
     return lines
 
 
-def _to_line(prefix, connector, text, attrib={}):
-    return {"prefix": prefix, "connector": connector, "text": text, "attrib": attrib}
+def _to_line(prefix, connector, text, attrib={}, path=""):
+    return {"prefix": prefix, "connector": connector, "text": text, "attrib": attrib, "path": path}
 
 
-def _op_operand(node, parent_prefix="", is_last=False, sep=""):
+def _op_operand(node, parent_prefix="", is_last=False, sep="", path=""):
     text = []
     lines = []
     # operator
@@ -139,7 +139,7 @@ def _op_operand(node, parent_prefix="", is_last=False, sep=""):
     return lines
 
 
-def _condition_and_statement(node, parent_prefix="", is_last=False):
+def _condition_and_statement(node, parent_prefix="", is_last=False, path=""):
     lines = []
     node_tag = zh_tags.get(node.tag, node.tag)
     connector = _connector(is_last)
@@ -152,25 +152,25 @@ def _condition_and_statement(node, parent_prefix="", is_last=False):
     # condition may empty!
     _lines = []
     if len(_node) > 0:
-        _lines = _node_to_lines(_node, child_prefix, sep=sep)
+        _lines = _node_to_lines(_node, child_prefix, sep=sep, path=path+"/1")
     if len(_lines) == 0:
-        lines.append(_to_line(parent_prefix, connector, node_tag))
+        lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
     elif len(_lines) == 1:
         text = f"{node_tag}: {_lines[0]['text']}"
-        lines.append(_to_line(parent_prefix, connector, text))
+        lines.append(_to_line(parent_prefix, connector, text, path=path))
     else:
-        lines.append(_to_line(parent_prefix, connector, node_tag))
+        lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
         lines += _lines
     # statement
     _node = node.xpath("./statement")[0]
     _nodes = list(_node.getchildren())
     for i, child in enumerate(_nodes):
         is_child_last = i == len(_nodes) - 1
-        lines += xml2_flowchart(child, child_prefix, is_last=is_child_last)
+        lines += xml2_flowchart(child, child_prefix, is_last=is_child_last, path=path+f"/{i+1}")
     return lines
 
 
-def _collapse_node(node, parent_prefix="", is_last=False, sep=" "):
+def _collapse_node(node, parent_prefix="", is_last=False, sep=" ", path=""):
     lines = []
     text = []
     _nodes = list(node.getchildren())
@@ -179,28 +179,28 @@ def _collapse_node(node, parent_prefix="", is_last=False, sep=" "):
     for i, child in enumerate(_nodes):
         is_child_last = i == len(_nodes) - 1
         current_connector = SYMBOL_STOP if is_child_last else SYMBOL_CONT
-        _lines = xml2_flowchart(child, parent_prefix, is_child_last)
+        _lines = xml2_flowchart(child, parent_prefix, is_child_last, path=path+f"/{i+1}")
         if len(_lines) == 1:
             text.append(_lines[0]["text"])
         else:
             if len(text) > 0:
-                lines.append(_to_line(parent_prefix, previous_connector, sep.join(text)))
+                lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), path=path+f"/{i}"))
                 text = []
             lines += _lines
         previous_connector = current_connector
     if len(text) > 0:
         if len(text) == len(_nodes):
-            lines.append(_to_line(parent_prefix, connector, sep.join(text)))
+            lines.append(_to_line(parent_prefix, connector, sep.join(text), path=path))
         else:
-            lines.append(_to_line(parent_prefix, SYMBOL_STOP, sep.join(text)))
+            lines.append(_to_line(parent_prefix, SYMBOL_STOP, sep.join(text), path=path))
     return lines
 
 
-def _node_to_lines(node, parent_prefix="", is_last=False, sep=" ", with_tag=False):
+def _node_to_lines(node, parent_prefix="", is_last=False, sep=" ", with_tag=False, path=""):
     lines = []
     node_tag = zh_tags.get(node.tag, node.tag)
     child_prefix = _child_prefix(parent_prefix, is_last)
-    lines = _collapse_node(node, child_prefix, is_last, sep)
+    lines = _collapse_node(node, child_prefix, is_last, sep, path=path)
     connector = _connector(is_last)
     if len(lines) == 1:
         text = ""
@@ -208,47 +208,47 @@ def _node_to_lines(node, parent_prefix="", is_last=False, sep=" ", with_tag=Fals
             text += f"{node_tag}: "
         text += lines[0]["text"]
         attrib = lines[0]["attrib"]
-        return [_to_line(parent_prefix, connector, text, attrib)]
-    lines.insert(0, _to_line(parent_prefix, connector, node_tag))
+        return [_to_line(parent_prefix, connector, text, attrib, path=path)]
+    lines.insert(0, _to_line(parent_prefix, connector, node_tag, path=path))
     return lines
 
 
-def concatenated_string(node, parent_prefix="", is_last=False):
+def concatenated_string(node, parent_prefix="", is_last=False, path=""):
     return _collapse_node(node, parent_prefix, is_last, sep=" ")
 
 
-def field_expression(node, parent_prefix="", is_last=False):
+def field_expression(node, parent_prefix="", is_last=False, path=""):
     return _lhs_op_rhs(node, parent_prefix, is_last, sep="")
 
 
-def binary_expression(node, parent_prefix="", is_last=False):
+def binary_expression(node, parent_prefix="", is_last=False, path=""):
     return _lhs_op_rhs(node, parent_prefix, is_last)
 
 
-def call_expression(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last, sep="")
+def call_expression(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, sep="", path=path)
 
 
-def argument_list(node, parent_prefix="", is_last=False):
-    lines = _node_to_lines(node, parent_prefix, is_last, sep=", ")
+def argument_list(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, sep=", ", path=path)
     if len(lines) == 1:
         lines[0]["text"] = f"({lines[0]['text']})"
     return lines
 
 
-def unary_expression(node, parent_prefix="", is_last=False):
+def unary_expression(node, parent_prefix="", is_last=False, path=""):
     return _op_operand(node, parent_prefix, is_last)
 
 
-def pointer_expression(node, parent_prefix="", is_last=False):
+def pointer_expression(node, parent_prefix="", is_last=False, path=""):
     return _op_operand(node, parent_prefix, is_last)
 
 
-def assignment_expression(node, parent_prefix="", is_last=False):
-    return _lhs_op_rhs(node, parent_prefix, is_last)
+def assignment_expression(node, parent_prefix="", is_last=False, path=""):
+    return _lhs_op_rhs(node, parent_prefix, is_last, path=path)
 
 
-def pointer_declarator(node, parent_prefix="", is_last=False):
+def pointer_declarator(node, parent_prefix="", is_last=False, path=""):
     lines = []
     text = []
     child_prefix = _child_prefix(parent_prefix, is_last)
@@ -272,7 +272,7 @@ def pointer_declarator(node, parent_prefix="", is_last=False):
     return lines
 
 
-def subscript_expression(node, parent_prefix="", is_last=False):
+def subscript_expression(node, parent_prefix="", is_last=False, path=""):
     lines = []
     text = []
     # array expression
@@ -297,7 +297,7 @@ def subscript_expression(node, parent_prefix="", is_last=False):
     return lines
 
 
-def conditional_expression(node, parent_prefix="", is_last=False):
+def conditional_expression(node, parent_prefix="", is_last=False, path=""):
     # condition
     lines = []
     text = []
@@ -335,133 +335,133 @@ def conditional_expression(node, parent_prefix="", is_last=False):
     return lines
 
 
-def update_expression(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last, sep="")
+def update_expression(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, sep="", path=path)
 
 
-def parenthesized_expression(node, parent_prefix="", is_last=False):
-    lines = _node_to_lines(node, parent_prefix, is_last)
+def parenthesized_expression(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
     if len(lines) == 1:
         lines[0]["text"] = f"({lines[0]['text']})"
     return lines
 
 
-def parenthesized_declarator(node, parent_prefix="", is_last=False):
-    lines = _node_to_lines(node, parent_prefix, is_last)
+def parenthesized_declarator(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
     if len(lines) == 1:
         lines[0]["text"] = f"({lines[0]['text']})"
     return lines
 
 
-def cast_expression(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last)
+def cast_expression(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
-def sizeof_expression(node, parent_prefix="", is_last=False):
-    lines = _node_to_lines(node, parent_prefix, is_last)
+def sizeof_expression(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
     if len(lines) == 1:
         lines[0]["text"] = f"sizeof({lines[0]['text']})"
     return lines
 
 
-def type_descriptor(node, parent_prefix="", is_last=False):
-    lines = _node_to_lines(node, parent_prefix, is_last)
+def type_descriptor(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
     if len(lines) == 1:
         lines[0]["text"] = f"({lines[0]['text']})"
     return lines
 
 
-def expression_statement(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last)
+def expression_statement(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
-def for_statement(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def for_statement(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def condition(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last, with_tag=True)
+def condition(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, with_tag=True, path=path)
 
 
-def statement(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last)
+def statement(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
-def if_statement(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def if_statement(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def elseif_clause(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def elseif_clause(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def else_clause(node, parent_prefix="", is_last=False):
+def else_clause(node, parent_prefix="", is_last=False, path=""):
     lines = []
     node_tag = zh_tags.get(node.tag, node.tag)
     connector = _connector(is_last)
     child_prefix = _child_prefix(parent_prefix, is_last)
-    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
     # statement
     _node = node.xpath("./statement")[0]
     _nodes = list(_node.getchildren())
     for i, child in enumerate(_nodes):
         is_child_last = i == len(_nodes) - 1
-        lines += xml2_flowchart(child, child_prefix, is_last=is_child_last)
+        lines += xml2_flowchart(child, child_prefix, is_last=is_child_last, path=path+f"/{i+1}")
     return lines
 
 
-def switch_statement(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def switch_statement(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def case_statement(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def case_statement(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def do_statement(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def do_statement(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def while_statement(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def while_statement(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def init_declarator(node, parent_prefix="", is_last=False):
+def init_declarator(node, parent_prefix="", is_last=False, path=""):
     lines = []
-    _lines = _lhs_op_rhs(node, parent_prefix, is_last)
+    _lines = _lhs_op_rhs(node, parent_prefix, is_last, path=path)
     if len(_lines) == 1:
         return _lines
     node_tag = zh_tags.get(node.tag, node.tag)
     connector = _connector(is_last)
-    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
     lines += _lines
     return lines
 
 
-def initializer_pair(node, parent_prefix="", is_last=False):
-    return _lhs_op_rhs(node, parent_prefix, is_last)
+def initializer_pair(node, parent_prefix="", is_last=False, path=""):
+    return _lhs_op_rhs(node, parent_prefix, is_last, path=path)
 
 
-def goto_statement(node, parent_prefix="", is_last=False):
+def goto_statement(node, parent_prefix="", is_last=False, path=""):
     lines = []
     node_tag = zh_tags.get(node.tag, node.tag)
     child_prefix = _child_prefix(parent_prefix, is_last)
-    _lines =_node_to_lines(node, child_prefix, is_last)
+    _lines =_node_to_lines(node, child_prefix, is_last, path=path)
     if len(_lines) == 1:
         text = f"{node_tag}: {_lines[0]['text']}"
         connector = _connector(is_last)
-        lines.append(_to_line(parent_prefix, connector, text))
+        lines.append(_to_line(parent_prefix, connector, text, path=path))
     else:
-        lines.insert(0, _to_line(parent_prefix, SYMBOL_STOP, node_tag))
+        lines.insert(0, _to_line(parent_prefix, SYMBOL_STOP, node_tag, path=path))
     return lines
 
 
-def array_declarator(node, parent_prefix="", is_last=False):
+def array_declarator(node, parent_prefix="", is_last=False, path=""):
     lines = []
     text = []
     # name
     _node = node.xpath("./array_name")[0]
-    _lines = _node_to_lines(_node, parent_prefix, is_last=False)
+    _lines = _node_to_lines(_node, parent_prefix, is_last=False, path=path)
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
     else:
@@ -471,45 +471,47 @@ def array_declarator(node, parent_prefix="", is_last=False):
     _nodes = list(_node.getchildren())
     for i, child in enumerate(_nodes):
         is_child_last = i == len(_nodes) - 1
-        _lines = xml2_flowchart(child, parent_prefix, is_child_last)
+        _lines = xml2_flowchart(child, parent_prefix, is_child_last, path=path+f"/{i+1}")
         connector = _connector(is_child_last)
         if len(_lines) == 1:
             text.append(f"[{_lines[0]["text"]}]")
         else:
             if len(text) > 0:
-                lines.append(_to_line(parent_prefix, connector, "".join(text)))
+                lines.append(_to_line(parent_prefix, connector, "".join(text)), path=path+f"/{i}")
                 text = []
             lines += _lines
     if len(text) > 0:
-        lines.append(_to_line(parent_prefix, SYMBOL_STOP, "".join(text)))
+        lines.append(_to_line(parent_prefix, SYMBOL_STOP, "".join(text), path=path))
     return lines
 
 
-def declarator_type_list(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last)
+def declarator_type_list(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
-def declarator_list(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last, sep=", ")
+def declarator_list(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, sep=", ", path=path)
 
 
-def declaration(node, parent_prefix="", is_last=False, is_root=False):
+def declaration(node, parent_prefix="", is_last=False, is_root=False, path=""):
     lines = []
     if is_root:
-        node_tag = zh_tags.get(node.tag, node.tag)
-        lines.append(f"[{node_tag}]")
         parent_prefix = ""
+        node_tag = zh_tags.get(node.tag, node.tag)
+        lines.append(_to_line(parent_prefix, "", f"[{node_tag}]", path=path))
         is_last = True
-    lines += _node_to_lines(node, parent_prefix, is_last)
+        lines += _node_to_lines(node, parent_prefix, is_last, path=path+"/1")
+    else:
+        lines += _node_to_lines(node, parent_prefix, is_last, path=path)
     return lines
 
 
-def parameter_list(node, parent_prefix="", is_last=False):
+def parameter_list(node, parent_prefix="", is_last=False, path=""):
     # check if in function_definition
     _node = node.xpath("./../..")[0]
     if _node.tag == "function_definition":
-        return _node_to_lines(node, parent_prefix, is_last, ", ", with_tag=True)
-    lines = _node_to_lines(node, parent_prefix, is_last, ", ")
+        return _node_to_lines(node, parent_prefix, is_last, ", ", with_tag=True, path=path)
+    lines = _node_to_lines(node, parent_prefix, is_last, ", ", path=path)
     text = ""
     if len(lines) == 1:
         text += f"({lines[0]["text"]})"
@@ -517,57 +519,57 @@ def parameter_list(node, parent_prefix="", is_last=False):
     return lines
 
 
-def parameter_declaration(node, parent_prefix="", is_last=False):
+def parameter_declaration(node, parent_prefix="", is_last=False, path=""):
     return _node_to_lines(node, parent_prefix, is_last)
 
 
-def return_type(node, parent_prefix="", is_last=False):
-    return _node_to_lines(node, parent_prefix, is_last, with_tag=True)
+def return_type(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, with_tag=True, path=path)
 
 
-def return_statement(node, parent_prefix="", is_last=False):
+def return_statement(node, parent_prefix="", is_last=False, path=""):
     lines = []
     node_tag = zh_tags.get(node.tag, node.tag)
     child_prefix = _child_prefix(parent_prefix, is_last)
-    _lines =_node_to_lines(node, child_prefix, is_last)
+    _lines =_node_to_lines(node, child_prefix, is_last, path=path+"/1")
     if len(_lines) == 1:
         text = f"{node_tag}"
         if _lines[0]["text"] != "":
             text += f": {_lines[0]['text']}"
         connector = _connector(is_last)
-        lines.append(_to_line(parent_prefix, connector, text))
+        lines.append(_to_line(parent_prefix, connector, text, path=path))
     else:
-        lines.insert(0, _to_line(parent_prefix, SYMBOL_STOP, node_tag))
+        lines.insert(0, _to_line(parent_prefix, SYMBOL_STOP, node_tag, path=path))
     return lines
 
 
-def single_node(node, parent_prefix="", is_last=False):
+def single_node(node, parent_prefix="", is_last=False, path=""):
     connector = _connector(is_last)
     text = node.text.strip() if node.text else ""
-    return [_to_line(parent_prefix, connector, text, node.attrib)]
+    return [_to_line(parent_prefix, connector, text, node.attrib, path=path)]
 
 
-def function_definition(node, parent_prefix="", is_last=False, is_root=False):
+def function_definition(node, parent_prefix="", is_last=False, is_root=False, path="/1"):
     lines = []
     _node = node.xpath("./function_head/function_name")[0]
     name = _node.text.strip()
     if is_root:
         child_prefix = "   " * 0
-        lines.append(f"[{name}()]")
+        lines.append(_to_line(child_prefix, "", f"[{name}()]", path=path))
     else:
         child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     _node = node.xpath("./function_head")[0]
-    lines += xml2_flowchart(_node, child_prefix, is_last=False)
+    lines += xml2_flowchart(_node, child_prefix, is_last=False, path=path+"/1")
     _node = node.xpath("./function_body")[0]
-    lines += xml2_flowchart(_node, child_prefix, is_last=True)
+    lines += xml2_flowchart(_node, child_prefix, is_last=True, path=path+"/2")
     return lines
 
 
-def field_declaration(node, parent_prefix="", is_last=False):
+def field_declaration(node, parent_prefix="", is_last=False, path=""):
     return _node_to_lines(node, parent_prefix, is_last)
 
 
-def struct_specifier(node, parent_prefix="", is_last=False, is_root=False):
+def struct_specifier(node, parent_prefix="", is_last=False, is_root=False, path=""):
     lines = []
     if node.tag != "struct_specifier":
         return lines
@@ -588,15 +590,15 @@ def struct_specifier(node, parent_prefix="", is_last=False, is_root=False):
     return lines
 
 
-def iterate_macro_head(node, parent_prefix="", is_last=False):
+def iterate_macro_head(node, parent_prefix="", is_last=False, path=""):
     return _node_to_lines(node, parent_prefix, is_last)
 
 
-def iterate_macro_body(node, parent_prefix="", is_last=False):
+def iterate_macro_body(node, parent_prefix="", is_last=False, path=""):
     return _node_to_lines(node, parent_prefix, is_last)
 
 
-def iterate_macro(node, parent_prefix="", is_last=False):
+def iterate_macro(node, parent_prefix="", is_last=False, path=""):
     lines = []
     # head
     _node = node.xpath("./iterate_macro_head")[0]
@@ -612,45 +614,45 @@ def iterate_macro(node, parent_prefix="", is_last=False):
     return lines
 
 
-def preproc_if(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def preproc_if(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def preproc_elif(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def preproc_elif(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def preproc_else(node, parent_prefix="", is_last=False):
+def preproc_else(node, parent_prefix="", is_last=False, path=""):
     lines = []
     node_tag = zh_tags.get(node.tag, node.tag)
     connector = _connector(is_last)
     child_prefix = _child_prefix(parent_prefix, is_last)
-    lines.append(_to_line(parent_prefix, connector, node_tag))
+    lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
     # statement
     _node = node.xpath("./statement")[0]
     _nodes = list(_node.getchildren())
     for i, child in enumerate(_nodes):
         is_child_last = i == len(_nodes) - 1
-        lines += xml2_flowchart(child, child_prefix, is_last=is_child_last)
+        lines += xml2_flowchart(child, child_prefix, is_last=is_child_last, path=path+f"/{i+1}")
     return lines
 
 
-def preproc_ifdef(node, parent_prefix="", is_last=False):
-    return _condition_and_statement(node, parent_prefix, is_last)
+def preproc_ifdef(node, parent_prefix="", is_last=False, path=""):
+    return _condition_and_statement(node, parent_prefix, is_last, path=path)
 
 
-def preproc_defined(node, parent_prefix="", is_last=False):
+def preproc_defined(node, parent_prefix="", is_last=False, path=""):
     lines = []
-    _lines = _collapse_node(node, parent_prefix, is_last)
+    _lines = _collapse_node(node, parent_prefix, is_last, path=path)
     if len(_lines) == 1:
         text = f"defined({_lines[0]['text']})"
         connector = _connector(is_last)
-        return [_to_line(parent_prefix, connector, text)]
+        return [_to_line(parent_prefix, connector, text, path=path)]
     lines += _lines
     return lines
 
 
-def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
+def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/1"):
     """将XML节点转换为文本流程图"""
     lines = []
     node_tag = node.tag
@@ -738,9 +740,9 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
 
     if handler := handlers.get(node_tag):
         if node_tag in ["function_definition", "declaration", "struct_specifier"]:
-            lines = handler(node, parent_prefix, is_last, is_root)
+            lines = handler(node, parent_prefix, is_last, is_root, path=path)
         else:
-            lines = handler(node, parent_prefix, is_last)
+            lines = handler(node, parent_prefix, is_last, path=path)
         if len(lines) > 0:
             return lines
 
@@ -756,20 +758,18 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False):
         if node.tag == "root":
             _node = node.xpath("./*")[0]
             # 跳过 root 节点
-            lines += xml2_flowchart(_node, child_prefix, is_root=True)
+            lines += xml2_flowchart(_node, child_prefix, is_root=True, path=path)
             return lines
     else:
         connector = SYMBOL_STOP if is_last else SYMBOL_CONT
-        lines.append(
-            {"prefix": parent_prefix, "connector": connector, "text": node_name}
-        )
+        lines.append(_to_line(parent_prefix, connector, node_name, path=path))
         child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
 
     children = list(node)
     for i, child in enumerate(children):
         is_last_child = i == len(children) - 1
         lines.extend(
-            xml2_flowchart(child, child_prefix, is_last_child, is_root=False)
+            xml2_flowchart(child, child_prefix, is_last_child, is_root=False, path=path+f"/{i+1}")
         )
 
     return lines
