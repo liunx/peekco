@@ -86,12 +86,14 @@ def _connector(is_last):
 def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" ", path=""):
     lines = []
     text = []
+    attrib = {}
     child_prefix = _child_prefix(parent_prefix, is_last)
     # left operand
     _node = node.xpath("./left_operand")[0]
     _lines = _node_to_lines(_node, child_prefix, path=path+"/1")
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
     else:
         lines += _lines
     # operator
@@ -102,18 +104,20 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" ", path=""):
     _lines = _node_to_lines(_node, child_prefix, is_last=True, path=path+"/2")
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
     else:
         if len(text) > 0:
             text = " ".join(text)
-            lines.append(_to_line(child_prefix, SYMBOL_CONT, text, path=path+"/1"))
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, text, attrib, path=path+"/1"))
             text = []
+            attrib = {}
         lines += _lines
     if len(text) > 0:
         connector = _connector(is_last)
         if len(lines) > 0:
-            lines.append(_to_line(child_prefix, SYMBOL_STOP, sep.join(text), path=path+"/2"))
+            lines.append(_to_line(child_prefix, SYMBOL_STOP, sep.join(text), attrib, path=path+"/2"))
         else:
-            lines.append(_to_line(parent_prefix, connector, sep.join(text), path=path))
+            lines.append(_to_line(parent_prefix, connector, sep.join(text), attrib, path=path))
     return lines
 
 
@@ -124,18 +128,20 @@ def _to_line(prefix, connector, text, attrib={}, path=""):
 def _op_operand(node, parent_prefix="", is_last=False, sep="", path=""):
     text = []
     lines = []
+    attrib = {}
     # operator
     text.append(node.xpath("./operator")[0].text.strip())
     # operand
     _node = node.xpath("./operand")[0]
-    _lines = _node_to_lines(_node, parent_prefix, is_last=True)
+    _lines = _node_to_lines(_node, parent_prefix, is_last=True, path=path)
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
     else:
         lines += _lines
     if len(text) > 0:
         connector = _connector(is_last)
-        lines.append(_to_line(parent_prefix, connector, sep.join(text)))
+        lines.append(_to_line(parent_prefix, connector, sep.join(text), attrib, path))
     return lines
 
 
@@ -157,7 +163,7 @@ def _condition_and_statement(node, parent_prefix="", is_last=False, path=""):
         lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
     elif len(_lines) == 1:
         text = f"{node_tag}: {_lines[0]['text']}"
-        lines.append(_to_line(parent_prefix, connector, text, path=path))
+        lines.append(_to_line(parent_prefix, connector, text, _lines[0]["attrib"], path=path))
     else:
         lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
         lines += _lines
@@ -173,6 +179,7 @@ def _condition_and_statement(node, parent_prefix="", is_last=False, path=""):
 def _collapse_node(node, parent_prefix="", is_last=False, sep=" ", path=""):
     lines = []
     text = []
+    attrib = {}
     _nodes = list(node.getchildren())
     connector = _connector(is_last)
     previous_connector = connector
@@ -182,17 +189,19 @@ def _collapse_node(node, parent_prefix="", is_last=False, sep=" ", path=""):
         _lines = xml2_flowchart(child, parent_prefix, is_child_last, path=path+f"/{i+1}")
         if len(_lines) == 1:
             text.append(_lines[0]["text"])
+            attrib.update(_lines[0]["attrib"])
         else:
             if len(text) > 0:
-                lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), path=path+f"/{i}"))
+                lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{i}"))
                 text = []
+                attrib = {}
             lines += _lines
         previous_connector = current_connector
     if len(text) > 0:
         if len(text) == len(_nodes):
-            lines.append(_to_line(parent_prefix, connector, sep.join(text), path=path))
+            lines.append(_to_line(parent_prefix, connector, sep.join(text), attrib, path=path))
         else:
-            lines.append(_to_line(parent_prefix, SYMBOL_STOP, sep.join(text), path=path))
+            lines.append(_to_line(parent_prefix, SYMBOL_STOP, sep.join(text), attrib, path=path))
     return lines
 
 
@@ -251,6 +260,7 @@ def assignment_expression(node, parent_prefix="", is_last=False, path=""):
 def pointer_declarator(node, parent_prefix="", is_last=False, path=""):
     lines = []
     text = []
+    attrib = {}
     child_prefix = _child_prefix(parent_prefix, is_last)
     # asterisk
     _node = node.xpath("./asterisk")[0]
@@ -260,40 +270,46 @@ def pointer_declarator(node, parent_prefix="", is_last=False, path=""):
     _lines = _node_to_lines(_node, child_prefix, is_last=True)
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
     else:
         if len(text) > 0:
             text = " ".join(text)
-            lines.append(_to_line(child_prefix, SYMBOL_CONT, text))
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, text, attrib, path+"/1"))
             text = []
+            attrib = {}
         lines += _lines
     if len(text) > 0:
         text = "".join(text)
-        lines.append(_to_line(parent_prefix, SYMBOL_STOP, text))
+        lines.append(_to_line(parent_prefix, SYMBOL_STOP, text, attrib, path))
     return lines
 
 
 def subscript_expression(node, parent_prefix="", is_last=False, path=""):
     lines = []
     text = []
+    attrib = {}
     # array expression
     _node = node.xpath("./array_expression")[0]
-    _lines = _node_to_lines(_node, parent_prefix, is_last)
+    _lines = _node_to_lines(_node, parent_prefix, is_last, path=path)
     if len(_lines) == 1:
         text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
     else:
         lines += _lines
     # array subscript
     _node = node.xpath("./index")[0]
-    _lines = _node_to_lines(_node, parent_prefix, is_last=True)
+    _lines = _node_to_lines(_node, parent_prefix, is_last=True, path=path)
     if len(_lines) == 1:
         text.append(f"[{_lines[0]["text"]}]")
+        attrib.update(_lines[0]["attrib"])
     else:
         if len(text) > 0:
-            lines.append(_to_line(parent_prefix, SYMBOL_CONT, "".join(text)))
+            lines.append(_to_line(parent_prefix, SYMBOL_CONT, "".join(text), attrib, path))
             text = []
+            attrib = {}
         lines += _lines
     if len(text) > 0:
-        lines.append(_to_line(parent_prefix, SYMBOL_STOP, "".join(text)))
+        lines.append(_to_line(parent_prefix, SYMBOL_STOP, "".join(text), attrib, path=path))
     return lines
 
 
@@ -301,37 +317,42 @@ def conditional_expression(node, parent_prefix="", is_last=False, path=""):
     # condition
     lines = []
     text = []
+    attrib = {}
     _node = node.xpath("./condition")[0]
-    _lines = _node_to_lines(_node, parent_prefix)
+    _lines = _node_to_lines(_node, parent_prefix, path=path)
     if len(_lines) == 1:
         text.append(f"{_lines[0]['text']} ?")
+        attrib.update(_lines[0]["attrib"])
     else:
         lines += _lines
     # true expr
     _node = node.xpath("./true_expr")[0]
-    _lines = _node_to_lines(_node, parent_prefix)
+    _lines = _node_to_lines(_node, parent_prefix, path=path)
     if len(_lines) == 1:
         text.append(f"{_lines[0]['text']} :")
+        attrib.update(_lines[0]["attrib"])
     else:
         if len(text) > 0:
             text = " ".join(text)
-            lines.append(_to_line(parent_prefix, SYMBOL_CONT, text))
+            lines.append(_to_line(parent_prefix, SYMBOL_CONT, text, attrib, path))
             text = []
+            attrib = {}
         lines += _lines
     # false expr
     _node = node.xpath("./false_expr")[0]
-    _lines = _node_to_lines(_node, parent_prefix, is_last=True)
+    _lines = _node_to_lines(_node, parent_prefix, is_last=True, path=path)
     if len(_lines) == 1:
         text.append(f"{_lines[0]['text']}")
     else:
         if len(text) > 0:
             text = " ".join(text)
-            lines.append(_to_line(parent_prefix, SYMBOL_CONT, text))
+            lines.append(_to_line(parent_prefix, SYMBOL_CONT, text, attrib, path))
             text = []
+            attrib = {}
         lines += _lines
     if len(text) > 0:
         text = " ".join(text)
-        lines.append(_to_line(parent_prefix, SYMBOL_STOP, text))
+        lines.append(_to_line(parent_prefix, SYMBOL_STOP, text, attrib, path))
     return lines
 
 

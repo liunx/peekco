@@ -54,18 +54,42 @@ def print_tree(node, children, is_last=False, prefix=""):
         print_tree(child, children, is_last=is_last_child, prefix=new_prefix)
 
 
-def show_flowchart2(flowchart):
-    tree, children = build_tree(flowchart)
-    tree["is_root"] = True
-    print_tree(tree, children)
-
-
 def show_flowchart1(flowchart):
     for line in flowchart:
         if isinstance(line, dict):
             print(f"{line['prefix']}{line['connector']}[{line["path"]}]{line['text']}")
         else:
             print(line)
+
+
+def filter_nodes(data):
+    # 找出所有有attrib属性且不为空的节点
+    marked_nodes = [node for node in data if node.get('attrib', {})]
+    # 收集所有需要显示的节点路径
+    paths_to_show = set()
+    for node in marked_nodes:
+        path = node['path']
+        # 添加节点本身
+        paths_to_show.add(path)
+        # 添加所有父节点
+        parts = path.split('/')[1:]  # 去掉第一个空的部分
+        for i in range(1, len(parts)):
+            parent_path = '/' + '/'.join(parts[:i])
+            paths_to_show.add(parent_path)
+    # 筛选出需要显示的节点
+    filtered_nodes = [node for node in data if node['path'] in paths_to_show]
+    # 按原始顺序返回
+    return [node for node in data if node in filtered_nodes]
+
+
+def show_flowchart2(flowchart):
+    filterd_data = filter_nodes(flowchart)
+    if filterd_data:
+        tree, children = build_tree(filterd_data)
+    else:
+        tree, children = build_tree(flowchart)
+    tree["is_root"] = True
+    print_tree(tree, children)
 
 
 def show_raw(flowchart):
@@ -76,7 +100,7 @@ def show_raw(flowchart):
 def mark_text(xml, args):
     tree = xml.getroot()
     for child in tree.xpath("//identifier[text()='{}']".format(args.text)):
-        child.set("color", args.color)
+        child.set("mark", "true")
 
 
 def main():
@@ -88,15 +112,6 @@ def main():
     )
     parser.add_argument(
         "-t", "--text", type=str, help="Text for search.", required=False
-    )
-    parser.add_argument("-r", "--raw", action="store_true", help="Show raw data.")
-    parser.add_argument(
-        "-c",
-        "--color",
-        choices=["red", "green", "blue"],
-        default="red",
-        help="Color of text.",
-        required=False,
     )
     parser.add_argument(
         "-f",
