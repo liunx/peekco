@@ -64,20 +64,20 @@ def show_flowchart1(flowchart):
 
 def filter_nodes(data):
     # 找出所有有attrib属性且不为空的节点
-    marked_nodes = [node for node in data if node.get('attrib', {})]
+    marked_nodes = [node for node in data if node.get("attrib", {})]
     # 收集所有需要显示的节点路径
     paths_to_show = set()
     for node in marked_nodes:
-        path = node['path']
+        path = node["path"]
         # 添加节点本身
         paths_to_show.add(path)
         # 添加所有父节点
-        parts = path.split('/')[1:]  # 去掉第一个空的部分
+        parts = path.split("/")[1:]  # 去掉第一个空的部分
         for i in range(1, len(parts)):
-            parent_path = '/' + '/'.join(parts[:i])
+            parent_path = "/" + "/".join(parts[:i])
             paths_to_show.add(parent_path)
     # 筛选出需要显示的节点
-    filtered_nodes = [node for node in data if node['path'] in paths_to_show]
+    filtered_nodes = [node for node in data if node["path"] in paths_to_show]
     # 按原始顺序返回
     return [node for node in data if node in filtered_nodes]
 
@@ -97,10 +97,47 @@ def show_raw(flowchart):
         print(line)
 
 
-def mark_text(xml, args):
-    tree = xml.getroot()
-    for child in tree.xpath("//identifier[text()='{}']".format(args.text)):
+parent_tags = ["argument_list", "declaration", "index"]
+
+
+def declaration(tree, parent, node):
+    for child in parent.iter("identifier"):
+        if child.get("mark") == "true":
+            continue
         child.set("mark", "true")
+        mark_text(tree, child.text)
+
+
+def argument_list(tree, parent, node):
+    for child in parent.iter("identifier"):
+        if child.get("mark") == "true":
+            continue
+        child.set("mark", "true")
+        mark_text(tree, child.text, prefix="declaration//")
+        mark_text(tree, child.text, prefix="parameter_list//")
+
+
+handlers = {
+    "declaration": declaration,
+    "argument_list": argument_list,
+}
+
+
+def get_parent(node):
+    for p in node.iterancestors():
+        if p.tag in parent_tags:
+            return p
+    return None
+
+
+def mark_text(tree, text, prefix=""):
+    for child in tree.xpath(f"//{prefix}identifier[text()='{text}']"):
+        if child.get("mark") == "true":
+            continue
+        child.set("mark", "true")
+        if (p := get_parent(child)) is not None:
+            if handler := handlers.get(p.tag):
+                handler(tree, p, child)
 
 
 def main():
@@ -127,7 +164,7 @@ def main():
     xml = etree.parse(args.input)
     tree = xml.getroot()
     if args.text:
-        mark_text(xml, args)
+        mark_text(tree, args.text)
     for child in tree.getchildren():
         flowchart = xml2_flowchart(child, is_root=True)
         if args.format == "raw":
