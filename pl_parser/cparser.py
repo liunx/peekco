@@ -255,6 +255,8 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.preproc_defined(right_operand):
             result["right_operand"] = {right_operand.tag: res}
+        elif res := self.bool_identifier(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled right operand: {right_operand.tag}")
         return result
@@ -299,6 +301,10 @@ class CParser(BaseParser):
             result["left_operand"] = {left_operand.tag: res}
         elif res := self.subscript_expression(left_operand):
             result["left_operand"] = {left_operand.tag: res}
+        elif res := self.parenthesized_expression(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
+        elif res := self.call_expression(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {left_operand.tag}")
         result["operator"] = self._text(op)
@@ -327,6 +333,10 @@ class CParser(BaseParser):
         elif res := self.cast_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.parenthesized_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.char_literal(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.subscript_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {right_operand.tag}")
@@ -363,6 +373,7 @@ class CParser(BaseParser):
             'update_expression': self.update_expression,
             'break_statement': self.break_statement,
             'continue_statement': self.continue_statement,
+            'cast_expression': self.cast_expression,
         }
         # 处理子节点
         _nodes = list(xml.getchildren())
@@ -416,6 +427,8 @@ class CParser(BaseParser):
             result["left_operand"] = {left_operand.tag: res}
         elif (res := self.subscript_expression(left_operand)):
             result["left_operand"] = {left_operand.tag: res}
+        elif res := self.parenthesized_expression(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
         # operator
         result["operator"] = self._text(op)
         # right_operand
@@ -440,6 +453,8 @@ class CParser(BaseParser):
         elif (res := self.subscript_expression(operand)):
             result["operand"] = {operand.tag: res}
         elif res := self.call_expression(operand):
+            result["operand"] = {operand.tag: res}
+        elif res := self.parenthesized_expression(operand):
             result["operand"] = {operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {operand.tag}")
@@ -469,6 +484,8 @@ class CParser(BaseParser):
             elif res := self.number_literal(child):
                 result[child.tag] = res
             elif res := self.conditional_expression(child):
+                result[child.tag] = res
+            elif res := self.cast_expression(child):
                 result[child.tag] = res
         return result
 
@@ -995,6 +1012,8 @@ class CParser(BaseParser):
                 _nodes.append({child.tag: "default"})
             elif res := self.identifier(child):
                 _nodes.append({child.tag: res})
+            elif res := self.char_literal(child):
+                _nodes.append({child.tag: res})
             elif res := self.expression_statement(child):
                 _nodes.append(res)
             elif res := self.compound_statement(child):
@@ -1069,8 +1088,6 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.case_statement(child):
                 result.append({child.tag: res})
-            elif res := self.break_statement(child):
-                result.append({child.tag: res})
         return result
 
     def labeled_statement(self, xml):
@@ -1118,6 +1135,18 @@ class CParser(BaseParser):
             result[statement.tag] = res
         elif res := self.null_identifier(statement):
             result[statement.tag] = res
+        elif res := self.field_expression(statement):
+            result[statement.tag] = res
+        elif res := self.subscript_expression(statement):
+            result[statement.tag] = res
+        elif res := self.cast_expression(statement):
+            result[statement.tag] = res
+        elif res := self.conditional_expression(statement):
+            result[statement.tag] = res
+        elif res := self.pointer_expression(statement):
+            result[statement.tag] = res
+        else:
+            raise ValueError(f"Unhandled node: {statement.tag}")
         return result
 
     def goto_statement(self, xml):

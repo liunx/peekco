@@ -596,17 +596,18 @@ def struct_specifier(node, parent_prefix="", is_last=False, is_root=False, path=
         return lines
     node_tag = zh_tags.get(node.tag, node.tag)
     if is_root:
-        lines.append(f"[{node_tag}]")
+        lines.append(_to_line("", "", f"[{node_tag}]", path=path))
         child_prefix = ""
         is_last = True
     else:
         connector = _connector(is_last)
-        lines.append(_to_line(parent_prefix, connector, node_tag))
+        lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
         child_prefix = _child_prefix(parent_prefix, is_last)
-    _lines = _collapse_node(node, child_prefix, is_last)
+    _lines = _collapse_node(node, child_prefix, is_last, path=path)
     if len(_lines) == 1:
         text = f"struct {_lines[0]['text']}"
-        return [_to_line(parent_prefix, connector, text)]
+        attrib = _lines[0]["attrib"]
+        return [_to_line(parent_prefix, connector, text, attrib, path)]
     lines += _lines
     return lines
 
