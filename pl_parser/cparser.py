@@ -359,6 +359,11 @@ class CParser(BaseParser):
                 raise(f"Unhandled node: {child.tag}")
         return result
 
+    def gnu_asm_expression(self, xml):
+        if xml.tag == "gnu_asm_expression":
+            return self._text(xml)
+        return None
+
     def expression_statement(self, xml):
         if xml.tag != "expression_statement":
             return None
@@ -374,6 +379,7 @@ class CParser(BaseParser):
             'break_statement': self.break_statement,
             'continue_statement': self.continue_statement,
             'cast_expression': self.cast_expression,
+            "gnu_asm_expression": self.gnu_asm_expression,
         }
         # 处理子节点
         _nodes = list(xml.getchildren())

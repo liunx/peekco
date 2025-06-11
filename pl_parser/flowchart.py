@@ -613,26 +613,26 @@ def struct_specifier(node, parent_prefix="", is_last=False, is_root=False, path=
 
 
 def iterate_macro_head(node, parent_prefix="", is_last=False, path=""):
-    return _node_to_lines(node, parent_prefix, is_last)
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
 def iterate_macro_body(node, parent_prefix="", is_last=False, path=""):
-    return _node_to_lines(node, parent_prefix, is_last)
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
 def iterate_macro(node, parent_prefix="", is_last=False, path=""):
     lines = []
     # head
     _node = node.xpath("./iterate_macro_head")[0]
-    _lines = xml2_flowchart(_node, parent_prefix, is_last=False)
+    _lines = xml2_flowchart(_node, parent_prefix, is_last=False, path=path)
     if len(_lines) > 1:
         return lines
     head = _lines[0]["text"]
     connector = SYMBOL_STOP if is_last else SYMBOL_CONT
-    lines.append(_to_line(parent_prefix, connector, head))
+    lines.append(_to_line(parent_prefix, connector, head, path=path))
     _node = node.xpath("./iterate_macro_body")[0]
     child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    lines += xml2_flowchart(_node, child_prefix, is_last=True)
+    lines += xml2_flowchart(_node, child_prefix, is_last=True, path=path)
     return lines
 
 
@@ -750,6 +750,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "semicolon": single_node,
         "struct_specifier": struct_specifier,
         "field_declaration": field_declaration,
+        "gnu_asm_expression": single_node, # FIXME: Expanding the node.
         "iterate_macro": iterate_macro,
         "iterate_macro_head": iterate_macro_head,
         "iterate_macro_body": iterate_macro_body,
