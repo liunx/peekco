@@ -129,6 +129,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.identifier(child):
                 result.append({child.tag: res})
+            elif res := self.comment(child):
+                result.append({child.tag: res})
         return result
 
     def type_identifier(self, xml):
@@ -650,6 +652,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.conditional_expression(child):
                 result.append({child.tag: res})
+            elif res := self.comment(child):
+                result.append({child.tag: res})
         if not result:
             return [{"blank_type": ""}]
         return result
@@ -1094,6 +1098,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.case_statement(child):
                 result.append({child.tag: res})
+            elif res := self.comment(child):
+                result.append({child.tag: res})
         return result
 
     def labeled_statement(self, xml):
@@ -1293,6 +1299,11 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
         return result
 
+    def comment(self, xml):
+        if xml.tag != "comment":
+            return None
+        return self._text(xml)
+
     def parse(self):
         xml_root = self.generate_xml()
         result = []
@@ -1302,5 +1313,7 @@ class CParser(BaseParser):
             elif res := self.declaration(child):
                 result.append({child.tag: res})
             elif res := self.struct_specifier(child):
+                result.append({child.tag: res})
+            elif res := self.comment(child):
                 result.append({child.tag: res})
         return result

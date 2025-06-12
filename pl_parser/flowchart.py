@@ -121,8 +121,15 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" ", path=""):
     return lines
 
 
-def _to_line(prefix, connector, text, attrib={}, path=""):
-    return {"prefix": prefix, "connector": connector, "text": text, "attrib": attrib, "path": path}
+def _to_line(prefix, connector, text, attrib={}, path="", in_preproc=None):
+    return {
+        "prefix": prefix,
+        "connector": connector,
+        "text": text,
+        "attrib": attrib,
+        "path": path,
+        "in_preproc": in_preproc,
+    }
 
 
 def _op_operand(node, parent_prefix="", is_last=False, sep="", path=""):
@@ -183,25 +190,57 @@ def _collapse_node(node, parent_prefix="", is_last=False, sep=" ", path=""):
     _nodes = list(node.getchildren())
     connector = _connector(is_last)
     previous_connector = connector
+    index = 1
+    in_preproc = False
     for i, child in enumerate(_nodes):
         is_child_last = i == len(_nodes) - 1
         current_connector = SYMBOL_STOP if is_child_last else SYMBOL_CONT
-        _lines = xml2_flowchart(child, parent_prefix, is_child_last, path=path+f"/{i+1}")
+        _lines = xml2_flowchart(child, parent_prefix, is_child_last, path=path+f"/{index+1}")
         if len(_lines) == 1:
-            text.append(_lines[0]["text"])
-            attrib.update(_lines[0]["attrib"])
+            if _lines[0]["in_preproc"] == "IF":
+                if len(text) > 0:
+                    lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{index}"))
+                    index += 1
+                    text = []
+                    attrib = {}
+                lines += _lines
+                index += 1
+                in_preproc = True
+            elif _lines[0]["in_preproc"] == "ELSE":
+                if len(text) > 0:
+                    lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{index}"))
+                    index += 1
+                    text = []
+                    attrib = {}
+                lines += _lines
+                index += 1
+                in_preproc = True
+            elif _lines[0]["in_preproc"] == "ENDIF":
+                if len(text) > 0:
+                    lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{index}"))
+                    index += 1
+                    text = []
+                    attrib = {}
+                lines += _lines
+                index += 1
+                in_preproc = False
+            else:
+                text.append(_lines[0]["text"])
+                attrib.update(_lines[0]["attrib"])
         else:
             if len(text) > 0:
-                lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{i}"))
+                lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{index}"))
+                index += 1
                 text = []
                 attrib = {}
             lines += _lines
+            index += 1
         previous_connector = current_connector
     if len(text) > 0:
         if len(text) == len(_nodes):
             lines.append(_to_line(parent_prefix, connector, sep.join(text), attrib, path=path))
         else:
-            lines.append(_to_line(parent_prefix, SYMBOL_STOP, sep.join(text), attrib, path=path))
+            lines.append(_to_line(parent_prefix, SYMBOL_STOP, sep.join(text), attrib, path=path+f"/{index}"))
     return lines
 
 
@@ -223,15 +262,15 @@ def _node_to_lines(node, parent_prefix="", is_last=False, sep=" ", with_tag=Fals
 
 
 def concatenated_string(node, parent_prefix="", is_last=False, path=""):
-    return _collapse_node(node, parent_prefix, is_last, sep=" ")
+    return _collapse_node(node, parent_prefix, is_last, sep=" ", path=path)
 
 
 def field_expression(node, parent_prefix="", is_last=False, path=""):
-    return _lhs_op_rhs(node, parent_prefix, is_last, sep="")
+    return _lhs_op_rhs(node, parent_prefix, is_last, sep="", path=path)
 
 
 def binary_expression(node, parent_prefix="", is_last=False, path=""):
-    return _lhs_op_rhs(node, parent_prefix, is_last)
+    return _lhs_op_rhs(node, parent_prefix, is_last, path=path)
 
 
 def call_expression(node, parent_prefix="", is_last=False, path=""):
@@ -246,11 +285,11 @@ def argument_list(node, parent_prefix="", is_last=False, path=""):
 
 
 def unary_expression(node, parent_prefix="", is_last=False, path=""):
-    return _op_operand(node, parent_prefix, is_last)
+    return _op_operand(node, parent_prefix, is_last, path=path)
 
 
 def pointer_expression(node, parent_prefix="", is_last=False, path=""):
-    return _op_operand(node, parent_prefix, is_last)
+    return _op_operand(node, parent_prefix, is_last, path=path)
 
 
 def assignment_expression(node, parent_prefix="", is_last=False, path=""):
@@ -674,6 +713,26 @@ def preproc_defined(node, parent_prefix="", is_last=False, path=""):
     return lines
 
 
+def comment(node, parent_prefix="", is_last=False, path=""):
+    text = node.text.strip()
+    in_preproc = None
+    if (i := text.find("#ifdef")) > 0:
+        in_preproc = "IF"
+    elif (i := text.find("#else")) > 0:
+        in_preproc = "ELSE"
+    elif (i := text.find("#endif")) > 0:
+        in_preproc = "ENDIF"
+    return [
+        _to_line(
+            parent_prefix,
+            SYMBOL_CONT,
+            node.text[i:],
+            path=path,
+            in_preproc=in_preproc,
+        )
+    ]
+
+
 def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/1"):
     """将XML节点转换为文本流程图"""
     lines = []
@@ -759,6 +818,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "preproc_else": preproc_else,
         "preproc_ifdef": preproc_ifdef,
         "preproc_defined": preproc_defined,
+        "comment": comment,
     }
 
     if handler := handlers.get(node_tag):
