@@ -44,11 +44,13 @@ zh_tags = {
     "initializer_list": "初始化列表",
     "preproc_if": "#如果",
     "preproc_ifdef": "#如果定义",
+    "preproc_ifndef": "#如果未定义",
     "#if": "#如果",
     "#ifdef": "#如果定义",
     "#ifndef": "#如果未定义",
     "preproc_elif": "#或者",
     "preproc_else": "#否则",
+    "comment": "注释",
 }
 
 INDENT_LAST = "   "
@@ -157,6 +159,10 @@ def _condition_and_statement(node, parent_prefix="", is_last=False, path=""):
     node_tag = zh_tags.get(node.tag, node.tag)
     connector = _connector(is_last)
     child_prefix = _child_prefix(parent_prefix, is_last)
+    # text: #ifdef/#ifndef/...
+    if node.tag in ["preproc_if", "preproc_ifdef", "preproc_ifndef"]:
+        text = node.xpath("./text")[0].text.strip()
+        node_tag = zh_tags.get(text, text)
     # condition
     _node = node.xpath("./condition")[0]
     sep = ", "
@@ -716,17 +722,21 @@ def preproc_defined(node, parent_prefix="", is_last=False, path=""):
 def comment(node, parent_prefix="", is_last=False, path=""):
     text = node.text.strip()
     in_preproc = None
+    i = 0
     if (i := text.find("#ifdef")) > 0:
         in_preproc = "IF"
     elif (i := text.find("#else")) > 0:
         in_preproc = "ELSE"
     elif (i := text.find("#endif")) > 0:
         in_preproc = "ENDIF"
+    else:
+        node_tag = zh_tags.get(node.tag, node.tag)
+        text = f"{node_tag}: {text}"
     return [
         _to_line(
             parent_prefix,
             SYMBOL_CONT,
-            node.text[i:],
+            text,
             path=path,
             in_preproc=in_preproc,
         )

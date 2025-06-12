@@ -1252,6 +1252,8 @@ class CParser(BaseParser):
                 result += res
             elif res := self.preproc_else(child):
                 result.append({child.tag: res})
+            elif res := self.function_definition(child):
+                statement.append({child.tag: res})
         _result["statement"] = statement
         result.insert(0, {node.tag: _result})
         return result
@@ -1316,4 +1318,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.comment(child):
                 result.append({child.tag: res})
+            elif res := self.preproc_ifdef(child):
+                result += res
+            elif res := self.preproc_if(child):
+                result += res
         return result
