@@ -437,6 +437,8 @@ class CParser(BaseParser):
             result["left_operand"] = {left_operand.tag: res}
         elif res := self.parenthesized_expression(left_operand):
             result["left_operand"] = {left_operand.tag: res}
+        else:
+            raise ValueError(f"Unhandled node: {left_operand.tag}")
         # operator
         result["operator"] = self._text(op)
         # right_operand
@@ -494,6 +496,8 @@ class CParser(BaseParser):
             elif res := self.conditional_expression(child):
                 result[child.tag] = res
             elif res := self.cast_expression(child):
+                result[child.tag] = res
+            elif res := self.subscript_expression(child):
                 result[child.tag] = res
         return result
 
@@ -582,6 +586,8 @@ class CParser(BaseParser):
             elif res := self.parenthesized_expression(child):
                 _list.append({child.tag: res})
             elif res := self.binary_expression(child):
+                _list.append({child.tag: res})
+            elif res := self.bool_identifier(child):
                 _list.append({child.tag: res})
         # GCC support condition? : false_expr
         result["condition"] = _list[0]
@@ -813,6 +819,10 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.call_expression(child):
                 result.append({child.tag: res})
+            elif res := self.pointer_expression(child):
+                result.append({child.tag: res})
+            elif res := self.null_identifier(child):
+                result.append({child.tag: res})
         return result
 
     def _right_operand(self, node):
@@ -886,6 +896,8 @@ class CParser(BaseParser):
             elif res := self.array_declarator(child):
                 declarator.append({child.tag: res})
             elif res := self.init_declarator(child):
+                declarator.append({child.tag: res})
+            elif res := self.function_declarator(child):
                 declarator.append({child.tag: res})
         return {"declarator_type_list": types, "declarator_list": declarator}
 
@@ -969,12 +981,14 @@ class CParser(BaseParser):
             return None
         result = {}
         condition = {}
+        statement = []
         for child in xml.getchildren():
             if (res := self.parenthesized_expression(child)):
                 condition[child.tag] = res
             elif (res := self.compound_statement(child)):
-                result["statement"] = res
+                statement = res
         result["condition"] = condition
+        result["statement"] = statement
         return result
 
     def do_statement(self, xml):
@@ -1235,7 +1249,7 @@ class CParser(BaseParser):
         statement = []
         for child in _nodes[2:]:
             if (res := self.if_statement(child)):
-                statement.append({child.tag: res})
+                statement += self._handle_if_else(res)
             elif (res := self.call_expression(child)):
                 statement.append({child.tag: res})
             elif (res := self.declaration(child)):

@@ -165,14 +165,13 @@ def main():
     tree = xml.getroot()
     if args.text:
         mark_text(tree, args.text)
-    for child in tree.getchildren():
-        flowchart = xml2_flowchart(child, is_root=True)
-        if args.format == "raw":
-            show_raw(flowchart)
-        elif args.format == "chart1":
-            show_flowchart1(flowchart)
-        else:
-            show_flowchart2(flowchart)
+    flowchart = xml2_flowchart(tree, is_root=True)
+    if args.format == "raw":
+        show_raw(flowchart)
+    elif args.format == "chart1":
+        show_flowchart1(flowchart)
+    else:
+        show_flowchart2(flowchart)
 
 
 if __name__ == "__main__":

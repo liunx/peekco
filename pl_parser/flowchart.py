@@ -3,6 +3,7 @@ import sys
 
 
 zh_tags = {
+    "root": "根节点",
     "function_definition": "函数定义",
     "function_head": "函数头",
     "function_body": "函数体",
@@ -619,11 +620,9 @@ def function_definition(node, parent_prefix="", is_last=False, is_root=False, pa
     lines = []
     _node = node.xpath("./function_head/function_name")[0]
     name = _node.text.strip()
-    if is_root:
-        child_prefix = "   " * 0
-        lines.append(_to_line(child_prefix, "", f"[{name}()]", path=path))
-    else:
-        child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
+    connector = _connector(is_last)
+    lines.append(_to_line(parent_prefix, connector, f"{name}()", path=path))
+    child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
     _node = node.xpath("./function_head")[0]
     lines += xml2_flowchart(_node, child_prefix, is_last=False, path=path+"/1")
     _node = node.xpath("./function_body")[0]
@@ -832,10 +831,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
     }
 
     if handler := handlers.get(node_tag):
-        if node_tag in ["function_definition", "declaration", "struct_specifier"]:
-            lines = handler(node, parent_prefix, is_last, is_root, path=path)
-        else:
-            lines = handler(node, parent_prefix, is_last, path=path)
+        lines = handler(node, parent_prefix, is_last, path=path)
         if len(lines) > 0:
             return lines
 
@@ -848,11 +844,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
 
     if is_root:
         child_prefix = "   " * 0
-        if node.tag == "root":
-            _node = node.xpath("./*")[0]
-            # 跳过 root 节点
-            lines += xml2_flowchart(_node, child_prefix, is_root=True, path=path)
-            return lines
+        lines.append(_to_line(parent_prefix, "", f"[{node_name}]", path=path))
     else:
         connector = SYMBOL_STOP if is_last else SYMBOL_CONT
         lines.append(_to_line(parent_prefix, connector, node_name, path=path))
