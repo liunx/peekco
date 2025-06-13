@@ -656,6 +656,13 @@ def struct_specifier(node, parent_prefix="", is_last=False, is_root=False, path=
     return lines
 
 
+def attribute_specifier(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f"__attribute__{lines[0]['text']}"
+    return lines
+
+
 def iterate_macro_head(node, parent_prefix="", is_last=False, path=""):
     return _node_to_lines(node, parent_prefix, is_last, path=path)
 
@@ -716,6 +723,21 @@ def preproc_defined(node, parent_prefix="", is_last=False, path=""):
         return [_to_line(parent_prefix, connector, text, path=path)]
     lines += _lines
     return lines
+
+
+def preproc_include(node, parent_prefix="", is_last=False, path=""):
+    lines = []
+    _lines = _collapse_node(node, parent_prefix, is_last, path=path)
+    if len(_lines) == 1:
+        text = f"include {_lines[0]['text']}"
+        connector = _connector(is_last)
+        return [_to_line(parent_prefix, connector, text, path=path)]
+    lines += _lines
+    return lines
+
+
+def preproc_call(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
 def comment(node, parent_prefix="", is_last=False, path=""):
@@ -833,7 +855,12 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "preproc_else": preproc_else,
         "preproc_ifdef": preproc_ifdef,
         "preproc_defined": preproc_defined,
+        "preproc_include": preproc_include,
+        "preproc_call": preproc_call,
+        "preproc_directive": single_node,
+        "preproc_arg": single_node,
         "comment": comment,
+        "attribute_specifier": attribute_specifier,
     }
 
     if handler := handlers.get(node_tag):

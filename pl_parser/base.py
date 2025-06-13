@@ -130,6 +130,7 @@ class BaseParser:
             "-=": "subtract_assign",
             "*=": "multiply_assign",
             "/=": "divide_assign",
+            "%=": "modulus_assign",
             "&=": "bitwise_and_assign",
             "|=": "bitwise_or_assign",
             "^=": "bitwise_xor_assign",

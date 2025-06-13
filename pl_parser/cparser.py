@@ -78,6 +78,15 @@ class CParser(BaseParser):
             return None
         return self._text(xml)
 
+    def attribute_specifier(self, xml):
+        if xml.tag != "attribute_specifier":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            if res := self.argument_list(child):
+                result[child.tag] = res
+        return result
+
     def pointer_declarator(self, xml):
         if xml.tag != "pointer_declarator":
             return None
@@ -340,6 +349,8 @@ class CParser(BaseParser):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.subscript_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
+        elif res := self.sizeof_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {right_operand.tag}")
         return result
@@ -355,10 +366,12 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif (res := self.field_expression(child)):
                 result.append({child.tag: res})
+            elif res := self.subscript_expression(child):
+                result.append({child.tag: res})
             elif child.tag in ["double_plus", "double_minus"]:
                 result.append({child.tag: self._text(child)})
             else:
-                raise(f"Unhandled node: {child.tag}")
+                raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
     def gnu_asm_expression(self, xml):
@@ -617,6 +630,12 @@ class CParser(BaseParser):
                 _list.append({child.tag: res})
             elif res := self.update_expression(child):
                 _list.append({child.tag: res})
+            elif res := self.call_expression(child):
+                _list.append({child.tag: res})
+            elif res := self.parenthesized_expression(child):
+                _list.append({child.tag: res})
+            elif res := self.unary_expression(child):
+                _list.append({child.tag: res})
         result["array_expression"] = _list[0]
         result["index"] = _list[1]
         return result
@@ -735,6 +754,9 @@ class CParser(BaseParser):
             # 函数名
             elif (text := self.identifier(child)):
                 result[child.tag] = text
+            # __attribute__
+            elif res := self.attribute_specifier(child):
+                result[child.tag] = res
         return result
 
     def init_declarator(self, xml):
@@ -781,6 +803,8 @@ class CParser(BaseParser):
         elif res := self.sizeof_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.conditional_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.parenthesized_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {right_operand.tag}")
@@ -1173,6 +1197,8 @@ class CParser(BaseParser):
             result[statement.tag] = res
         elif res := self.pointer_expression(statement):
             result[statement.tag] = res
+        elif res := self.parenthesized_expression(statement):
+            result[statement.tag] = res
         else:
             raise ValueError(f"Unhandled node: {statement.tag}")
         return result
@@ -1247,6 +1273,10 @@ class CParser(BaseParser):
             _result["condition"] = {_node.tag: res}
         elif res := self.preproc_defined(_node):
             _result["condition"] = {_node.tag: res}
+        elif res := self.parenthesized_expression(_node):
+            _result["condition"] = {_node.tag: res}
+        else:
+            raise ValueError(f"Unhandled node: {_node.tag}")
         # statement
         statement = []
         for child in _nodes[2:]:
@@ -1269,6 +1299,10 @@ class CParser(BaseParser):
             elif res := self.preproc_else(child):
                 result.append({child.tag: res})
             elif res := self.function_definition(child):
+                statement.append({child.tag: res})
+            elif res := self.preproc_include(child):
+                statement.append({child.tag: res})
+            elif res := self.preproc_call(child):
                 statement.append({child.tag: res})
         _result["statement"] = statement
         result.insert(0, {node.tag: _result})
@@ -1317,6 +1351,36 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
         return result
 
+    def preproc_include(self, xml):
+        if xml.tag != "preproc_include":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            if res := self.string_literal(child):
+                return {child.tag: res}
+        return result
+
+    def preproc_directive(self, xml):
+        if xml.tag != "preproc_directive":
+            return None
+        return self._text(xml)
+
+    def preproc_arg(self, xml):
+        if xml.tag != "preproc_arg":
+            return None
+        return self._text(xml)
+
+    def preproc_call(self, xml):
+        if xml.tag != "preproc_call":
+            return None
+        result = {}
+        for child in xml.getchildren():
+            if res := self.preproc_directive(child):
+                result[child.tag] = res
+            elif res := self.preproc_arg(child):
+                result[child.tag] = res
+        return result
+
     def comment(self, xml):
         if xml.tag != "comment":
             return None
@@ -1338,4 +1402,10 @@ class CParser(BaseParser):
                 result += res
             elif res := self.preproc_if(child):
                 result += res
+            elif res := self.preproc_include(child):
+                result.append({child.tag: res})
+            elif res := self.expression_statement(child):
+                result.append({child.tag: res})
+            else:
+                raise ValueError(f"Unhandled node: {child.tag}")
         return result
