@@ -823,6 +823,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.null_identifier(child):
                 result.append({child.tag: res})
+            elif res := self.comment(child):
+                result.append({child.tag: res})
         return result
 
     def _right_operand(self, node):

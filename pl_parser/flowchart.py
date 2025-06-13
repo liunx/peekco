@@ -724,10 +724,16 @@ def comment(node, parent_prefix="", is_last=False, path=""):
     i = 0
     if (i := text.find("#ifdef")) > 0:
         in_preproc = "IF"
+        text = text[i:]
+    elif (i := text.find("#ifndef")) > 0:
+        in_preproc = "IF"
+        text = text[i:]
     elif (i := text.find("#else")) > 0:
         in_preproc = "ELSE"
+        text = text[i:]
     elif (i := text.find("#endif")) > 0:
         in_preproc = "ENDIF"
+        text = text[i:]
     else:
         node_tag = zh_tags.get(node.tag, node.tag)
         text = f"{node_tag}: {text}"
