@@ -1351,6 +1351,35 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
         return result
 
+    def preproc_def(self, xml):
+        if xml.tag != "preproc_def":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if res := self.identifier(child):
+                result.append({child.tag: res})
+            elif res := self.preproc_arg(child):
+                result.append({child.tag: res})
+        return result
+
+    def preproc_params(self, xml):
+        if xml.tag != "preproc_params":
+            return None
+        return self._text(xml)
+
+    def preproc_function_def(self, xml):
+        if xml.tag != "preproc_function_def":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if res := self.identifier(child):
+                result.append({child.tag: res})
+            elif res := self.preproc_params(child):
+                result.append({child.tag: res})
+            elif res := self.preproc_arg(child):
+                result.append({child.tag: res})
+        return result
+
     def preproc_include(self, xml):
         if xml.tag != "preproc_include":
             return None
@@ -1396,6 +1425,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.struct_specifier(child):
                 result.append({child.tag: res})
+            elif res := self.expression_statement(child):
+                result.append({child.tag: res})
             elif res := self.comment(child):
                 result.append({child.tag: res})
             elif res := self.preproc_ifdef(child):
@@ -1404,7 +1435,9 @@ class CParser(BaseParser):
                 result += res
             elif res := self.preproc_include(child):
                 result.append({child.tag: res})
-            elif res := self.expression_statement(child):
+            elif res := self.preproc_def(child):
+                result.append({child.tag: res})
+            elif res := self.preproc_function_def(child):
                 result.append({child.tag: res})
             else:
                 raise ValueError(f"Unhandled node: {child.tag}")

@@ -715,28 +715,31 @@ def preproc_ifdef(node, parent_prefix="", is_last=False, path=""):
 
 
 def preproc_defined(node, parent_prefix="", is_last=False, path=""):
-    lines = []
-    _lines = _collapse_node(node, parent_prefix, is_last, path=path)
-    if len(_lines) == 1:
-        text = f"defined({_lines[0]['text']})"
-        connector = _connector(is_last)
-        return [_to_line(parent_prefix, connector, text, path=path)]
-    lines += _lines
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f"#defined({lines[0]['text']})"
     return lines
 
 
 def preproc_include(node, parent_prefix="", is_last=False, path=""):
-    lines = []
-    _lines = _collapse_node(node, parent_prefix, is_last, path=path)
-    if len(_lines) == 1:
-        text = f"include {_lines[0]['text']}"
-        connector = _connector(is_last)
-        return [_to_line(parent_prefix, connector, text, path=path)]
-    lines += _lines
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f"#include {lines[0]['text']}"
     return lines
 
 
 def preproc_call(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
+
+
+def preproc_def(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f"#define {lines[0]['text']}"
+    return lines
+
+
+def preproc_function_def(node, parent_prefix="", is_last=False, path=""):
     return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
@@ -859,6 +862,9 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "preproc_call": preproc_call,
         "preproc_directive": single_node,
         "preproc_arg": single_node,
+        "preproc_def": preproc_def,
+        "preproc_function_def": preproc_function_def,
+        "preproc_params": single_node,
         "comment": comment,
         "attribute_specifier": attribute_specifier,
     }
