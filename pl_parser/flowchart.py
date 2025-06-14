@@ -39,6 +39,7 @@ zh_tags = {
     "return_type": "返回类型",
     "return_statement": "返回",
     "goto_statement": "跳转到",
+    "type_definition": "类型定义",
     "iterate_macro": "迭代宏函数",
     "iterate_macro_head": "迭代宏函数头",
     "iterate_macro_body": "迭代宏函数体",
@@ -52,6 +53,8 @@ zh_tags = {
     "preproc_elif": "#或者",
     "preproc_else": "#否则",
     "comment": "注释",
+    "enumerator_list": "枚举列表",
+    "enum_specifier": "枚举类型",
 }
 
 INDENT_LAST = "   "
@@ -325,7 +328,7 @@ def pointer_declarator(node, parent_prefix="", is_last=False, path=""):
             attrib = {}
         lines += _lines
     if len(text) > 0:
-        text = "".join(text)
+        text = " ".join(text)
         lines.append(_to_line(parent_prefix, SYMBOL_STOP, text, attrib, path))
     return lines
 
@@ -631,7 +634,7 @@ def function_definition(node, parent_prefix="", is_last=False, is_root=False, pa
 
 
 def field_declaration(node, parent_prefix="", is_last=False, path=""):
-    return _node_to_lines(node, parent_prefix, is_last)
+    return _node_to_lines(node, parent_prefix, is_last, path=path)
 
 
 def struct_specifier(node, parent_prefix="", is_last=False, is_root=False, path=""):
@@ -639,14 +642,9 @@ def struct_specifier(node, parent_prefix="", is_last=False, is_root=False, path=
     if node.tag != "struct_specifier":
         return lines
     node_tag = zh_tags.get(node.tag, node.tag)
-    if is_root:
-        lines.append(_to_line("", "", f"[{node_tag}]", path=path))
-        child_prefix = ""
-        is_last = True
-    else:
-        connector = _connector(is_last)
-        lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
-        child_prefix = _child_prefix(parent_prefix, is_last)
+    connector = _connector(is_last)
+    lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
+    child_prefix = _child_prefix(parent_prefix, is_last)
     _lines = _collapse_node(node, child_prefix, is_last, path=path)
     if len(_lines) == 1:
         text = f"struct {_lines[0]['text']}"
@@ -660,6 +658,41 @@ def attribute_specifier(node, parent_prefix="", is_last=False, path=""):
     lines = _node_to_lines(node, parent_prefix, is_last, path=path)
     if len(lines) == 1:
         lines[0]["text"] = f"__attribute__{lines[0]['text']}"
+    return lines
+
+
+def type_definition(node, parent_prefix="", is_last=False, path=""):
+    lines = []
+    text = []
+    attrib = {}
+    connector = _connector(is_last)
+    _nodes = list(node.getchildren())
+    child_prefix = _child_prefix(parent_prefix, is_last)
+    node_tag = zh_tags.get(node.tag, node.tag)
+    # specifier
+    _lines = xml2_flowchart(_nodes[0], child_prefix, is_last, path=path+"/1")
+    if len(_lines) == 1:
+        text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
+    else:
+        lines += _lines
+    # declarator
+    _lines = xml2_flowchart(_nodes[1], child_prefix, is_last, path=path+"/2")
+    if len(_lines) == 1:
+        text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
+    else:
+        if len(text) > 0:
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, "".join(text), attrib, path=path+"/1"))
+            text = []
+            attrib = {}
+        lines += _lines
+    if len(text) > 0 and len(lines) > 0:
+        lines.insert(0, _to_line(parent_prefix, connector, node_tag, attrib, path=path))
+        lines.append(_to_line(child_prefix, SYMBOL_STOP, "".join(text), attrib, path=path+"/2"))
+    else:
+        text = "typedef " + " ".join(text)
+        lines.append(_to_line(parent_prefix, connector, text, attrib, path=path))
     return lines
 
 
@@ -867,6 +900,8 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "preproc_params": single_node,
         "comment": comment,
         "attribute_specifier": attribute_specifier,
+        "type_definition": type_definition,
+        "enumerator": single_node,
     }
 
     if handler := handlers.get(node_tag):
