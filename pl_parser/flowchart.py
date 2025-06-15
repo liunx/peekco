@@ -806,6 +806,45 @@ def comment(node, parent_prefix="", is_last=False, path=""):
     ]
 
 
+def initializer_list(node, parent_prefix="", is_last=False, path=""):
+    return _node_to_lines(node, parent_prefix, is_last, path=path, sep=", ")
+
+
+def compound_literal_expression(node, parent_prefix="", is_last=False, path=""):
+    lines = []
+    text = []
+    attrib = {}
+    connector = _connector(is_last)
+    child_prefix = _child_prefix(parent_prefix, is_last)
+    node_tag = zh_tags.get(node.tag, node.tag)
+    _nodes = list(node.getchildren())
+    # type
+    _lines = xml2_flowchart(_nodes[0], child_prefix, is_last, path=path+"/1")
+    if len(_lines) == 1:
+        text.append(_lines[0]["text"])
+        attrib.update(_lines[0]["attrib"])
+    else:
+        lines += _lines
+    # initializer_list
+    _lines = xml2_flowchart(_nodes[1], child_prefix, is_last, path=path+"/2")
+    if len(_lines) == 1:
+        text.append(f"{{{_lines[0]["text"]}}}")
+        attrib.update(_lines[0]["attrib"])
+    else:
+        if len(text) > 0:
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, "".join(text), attrib, path=path+"/1"))
+            text = []
+            attrib = {}
+        lines += _lines
+    if len(text) > 0 and len(lines) > 0:
+        lines.insert(0, _to_line(parent_prefix, connector, node_tag, attrib, path=path))
+        lines.append(_to_line(child_prefix, SYMBOL_STOP, "".join(text), attrib, path=path+"/2"))
+    else:
+        text = " ".join(text)
+        lines.append(_to_line(parent_prefix, connector, text, attrib, path=path))
+    return lines
+
+
 def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/1"):
     """将XML节点转换为文本流程图"""
     lines = []
@@ -903,6 +942,8 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "type_definition": type_definition,
         "enumerator": single_node,
         "system_lib_string": single_node,
+        "compound_literal_expression": compound_literal_expression,
+        "initializer_list": initializer_list,
     }
 
     if handler := handlers.get(node_tag):

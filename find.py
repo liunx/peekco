@@ -1,0 +1,140 @@
+import os
+import argparse
+from lxml import etree
+from pathlib import Path
+from pl_parser import build_xml
+from pl_parser.cparser import CParser
+from pl_parser.flowchart import xml2_flowchart
+
+
+class FileFinder:
+    def __init__(self, root_dir, extensions=None, excludes=None):
+        """
+        初始化文件查找器
+
+        :param root_dir: 项目根目录（绝对路径）
+        :param extensions: 要搜索的文件扩展名列表（如 ['.py', '.txt']）
+        :param excludes: 要排除的相对路径列表（如 ['logs', 'temp']）
+        """
+        self.root_dir = Path(root_dir).resolve()
+        self.extensions = extensions or []
+        self.excludes = excludes or []
+
+        # 验证根目录是否存在
+        if not self.root_dir.exists():
+            raise FileNotFoundError(f"Root directory '{root_dir}' does not exist.")
+        if not self.root_dir.is_dir():
+            raise NotADirectoryError(f"'{root_dir}' is not a directory.")
+
+        # 转换排除路径为绝对路径
+        self._exclude_paths = self._resolve_exclude_paths()
+
+    def _resolve_exclude_paths(self):
+        """将相对路径转换为绝对路径，并验证是否在根目录下"""
+        exclude_paths = []
+        for p in self.excludes:
+            try:
+                exclude_abs = (self.root_dir / p).resolve()
+                if not exclude_abs.is_relative_to(self.root_dir):
+                    print(
+                        f"[WARNING] Exclusion path '{p}' is outside the root directory. Skipping."
+                    )
+                    continue
+                exclude_paths.append(exclude_abs.as_posix())
+            except Exception as e:
+                print(f"[WARNING] Invalid exclusion path '{p}'. Skipping: {e}")
+        return exclude_paths
+
+    def find_files(self, output_all=True):
+        """
+        执行文件查找
+
+        :param output_all: 是否输出所有文件（忽略扩展名过滤）
+        :return: 符合条件的文件路径列表
+        """
+        matched_files = []
+
+        for dirpath, dirnames, filenames in os.walk(self.root_dir.as_posix()):
+            dirpath_obj = Path(dirpath)
+            dirpath_abs = dirpath_obj.as_posix()
+
+            # 如果当前目录在排除路径中，跳过该目录及其子目录
+            if dirpath_abs in self._exclude_paths:
+                dirnames[:] = []  # 清空待遍历的子目录列表
+                continue
+
+            # 检查当前目录是否在排除路径的父目录下
+            for exclude in self._exclude_paths:
+                if dirpath_abs.startswith(exclude):
+                    dirnames[:] = []  # 跳过该目录及其子目录
+                    break
+            else:
+                # 遍历文件
+                for filename in filenames:
+                    file_path = Path(dirpath) / filename
+                    if output_all:
+                        matched_files.append(file_path)
+                    else:
+                        if file_path.suffix.lower() in [
+                            ext.lower() for ext in self.extensions
+                        ]:
+                            matched_files.append(file_path)
+        return matched_files
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Search for files in a project root directory and parse them."
+    )
+    parser.add_argument("source", help="Source root directory to search in.")
+    parser.add_argument("target", help="Target root directory to save parsed files.")
+    parser.add_argument(
+        "--ext",
+        action="append",
+        default=[],
+        help="File extension to filter (e.g., .py, .txt). Use this option multiple times for multiple extensions.",
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="Directory to exclude from search (relative to the source directory).",
+    )
+    args = parser.parse_args()
+
+    # 创建目标目录
+    target_root = Path(args.target).resolve()
+    target_root.mkdir(parents=True, exist_ok=True)
+
+    finder = FileFinder(
+        root_dir=args.source, extensions=args.ext, excludes=args.exclude
+    )
+    files = finder.find_files(output_all=not args.ext)
+    for file in files:
+        rel_path = file.relative_to(finder.root_dir)
+        print(rel_path)
+        
+        # 创建目标文件路径
+        target_file = target_root / rel_path
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        
+        with open(file, "r", encoding="utf-8") as f:
+            source_code = f.read()
+            parser_instance = CParser()
+            parser_instance.set_source_code(source_code)
+            
+            # 保存解析结果到目标文件
+            data = parser_instance.parse()
+            xml_root = build_xml(data)
+            tree = etree.ElementTree(xml_root)
+            flowchart = xml2_flowchart(tree.getroot(), is_root=True)
+            tree.write(
+                target_file.with_suffix('.xml'), 
+                pretty_print=True, 
+                encoding="utf-8", 
+                xml_declaration=True
+            )
+
+
+if __name__ == "__main__":
+    main()
