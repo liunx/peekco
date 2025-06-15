@@ -902,6 +902,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "attribute_specifier": attribute_specifier,
         "type_definition": type_definition,
         "enumerator": single_node,
+        "system_lib_string": single_node,
     }
 
     if handler := handlers.get(node_tag):
