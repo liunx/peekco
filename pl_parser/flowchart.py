@@ -845,6 +845,44 @@ def compound_literal_expression(node, parent_prefix="", is_last=False, path=""):
     return lines
 
 
+def union_specifier(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f"union {lines[0]['text']}"
+    return lines
+
+
+def field_designator(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f".{lines[0]['text']}"
+    return lines
+
+
+def subscript_designator(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f"[{lines[0]['text']}]"
+    return lines
+
+
+def subscript_range_designator(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path, sep="...")
+    return lines
+
+
+def abstract_parenthesized_declarator(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path)
+    if len(lines) == 1:
+        lines[0]["text"] = f"({lines[0]['text']})"
+    return lines
+
+
+def comma_expression(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path, sep=", ")
+    return lines
+
+
 def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/1"):
     """将XML节点转换为文本流程图"""
     lines = []
@@ -944,6 +982,13 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "system_lib_string": single_node,
         "compound_literal_expression": compound_literal_expression,
         "initializer_list": initializer_list,
+        "union_specifier": union_specifier,
+        "field_designator": field_designator,
+        "subscript_range_designator": subscript_range_designator,
+        "subscript_designator": subscript_designator,
+        "abstract_parenthesized_declarator": abstract_parenthesized_declarator,
+        "abstract_function_declarator": _node_to_lines,
+        "comma_expression": comma_expression,
     }
 
     if handler := handlers.get(node_tag):
