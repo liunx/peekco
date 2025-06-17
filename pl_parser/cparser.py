@@ -14,6 +14,18 @@ class CParser(BaseParser):
         sbyte, ebyte = int(elem.attrib['start_byte']), int(elem.attrib['end_byte'])
         return self.source_bytes[sbyte:ebyte].decode("utf-8")
 
+    def bitfield_clause(self, xml):
+        if xml.tag != "bitfield_clause":
+            return None
+        result = []
+        for child in xml.getchildren():
+            if res := self.number_literal(child):
+                result.append({child.tag: res})
+            else:
+                if child.tag not in ["colon"]:
+                    raise ValueError(f"Unhandled node: {child.tag}")
+        return result
+
     def field_declaration(self, xml):
         if xml.tag != "field_declaration":
             return None
@@ -45,6 +57,8 @@ class CParser(BaseParser):
             elif res := self.function_declarator(child):
                 result.append({child.tag: res})
             elif res := self.array_declarator(child):
+                result.append({child.tag: res})
+            elif res := self.bitfield_clause(child):
                 result.append({child.tag: res})
             else:
                 if child.tag not in ["semicolon"]:
@@ -109,6 +123,14 @@ class CParser(BaseParser):
         for child in xml.getchildren():
             if res := self.enumerator(child):
                 result.append({child.tag: res})
+            elif res := self.preproc_ifdef(child):
+                result.append({child.tag: res})
+            elif res := self.comment(child):
+                # FIXME: handle preproc staff.
+                result.append({child.tag: res})
+            else:
+                if child.tag not in ["lbrace", "rbrace", "comma"]:
+                    raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
     def enum_specifier(self, xml):
@@ -286,6 +308,10 @@ class CParser(BaseParser):
             result["left_operand"] = {left_operand.tag: res}
         elif res := self.preproc_defined(left_operand):
             result["left_operand"] = {left_operand.tag: res}
+        elif res := self.null_identifier(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
+        elif res := self.bool_identifier(left_operand):
+            result["left_operand"] = {left_operand.tag: res}
         else:
             raise ValueError(f"Unhandled left operand: {left_operand.tag}")
         # 操作符
@@ -413,6 +439,8 @@ class CParser(BaseParser):
         elif res := self.assignment_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         elif res := self.compound_literal_expression(right_operand):
+            result["right_operand"] = {right_operand.tag: res}
+        elif res := self.update_expression(right_operand):
             result["right_operand"] = {right_operand.tag: res}
         else:
             raise ValueError(f"Unhandled node: {right_operand.tag}")
@@ -603,6 +631,12 @@ class CParser(BaseParser):
                 result[child.tag] = res
             elif res := self.bool_identifier(child):
                 result[child.tag] = res
+            elif res := self.string_literal(child):
+                result[child.tag] = res
+            elif res := self.comma_expression(child):
+                result[child.tag] = res
+            elif res := self.concatenated_string(child):
+                result[child.tag] = res
             else:
                 if child.tag not in ["lparen", "rparen"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -713,6 +747,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.string_literal(child):
                 result.append({child.tag: res})
+            elif res := self.sizeof_expression(child):
+                result.append({child.tag: res})
             else:
                 if child.tag not in ["lparen", "rparen"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -748,6 +784,8 @@ class CParser(BaseParser):
             elif res := self.bool_identifier(child):
                 _list.append({child.tag: res})
             elif res := self.pointer_expression(child):
+                _list.append({child.tag: res})
+            elif res := self.char_literal(child):
                 _list.append({child.tag: res})
             else:
                 if child.tag not in ["question", "colon"]:
@@ -842,6 +880,8 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.update_expression(child):
                 result.append({child.tag: res})
+            elif res := self.assignment_expression(child):
+                result.append({child.tag: res})
             else:
                 if child.tag not in ["lparen", "rparen", "comma"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -881,6 +921,8 @@ class CParser(BaseParser):
                 result.append(res)
             elif res := self.abstract_pointer_declarator(child):
                 result.append({child.tag: res})
+            elif res := self.array_declarator(child):
+                result.append({child.tag: res})
             else:
                 raise ValueError(f"Unhandled node: {child.tag}")
         return result
@@ -898,8 +940,15 @@ class CParser(BaseParser):
             if (res := self.parameter_declaration(child)):
                 result.append({child.tag: res})
             # 省略号
-            if (res := self.variadic_parameter(child)):
+            elif (res := self.variadic_parameter(child)):
                 result.append(res)
+            elif res := self.comment(child):
+                result.append({child.tag: res})
+            else:
+                if child.tag not in ["lparen", "rparen", "comma"]:
+                    raise ValueError(f"Unhandled node: {child.tag}")
+        if not result:
+            result.append({"blank_type": ""})
         return result
 
     def parenthesized_declarator(self, xml):
@@ -967,10 +1016,17 @@ class CParser(BaseParser):
         for child in xml.iter("array_declarator"):
             res = []
             for _child in child.getchildren():
-                if _child.tag in ["identifier", "number_literal"]:
-                    res.append({_child.tag: self._text(_child)})
+                if _res := self.identifier(_child):
+                    res.append({_child.tag: _res})
+                elif _res := self.number_literal(_child):
+                    res.append({_child.tag: _res})
                 elif _res := self.binary_expression(_child):
                     res.append({_child.tag: _res})
+                elif _res := self.field_identifier(_child):
+                    res.append({_child.tag: _res})
+                else:
+                    if _child.tag not in ["lbracket", "rbracket", "array_declarator"]:
+                        raise ValueError(f"Unhandled node: {_child.tag}")
             result.append(res)
         # 调整顺序
         res = list(self.flatten(result[::-1]))
@@ -997,14 +1053,18 @@ class CParser(BaseParser):
             "identifier": self.identifier,
             "number_literal": self.number_literal,
             "string_literal": self.string_literal,
+            "char_literal": self.char_literal,
             "initializer_list": self.initializer_list,
             "initializer_pair": self.initializer_pair,
             "call_expression": self.call_expression,
             "pointer_expression": self.pointer_expression,
+            "sizeof_expression": self.sizeof_expression,
+            "binary_expression": self.binary_expression,
+            "unary_expression": self.unary_expression,
             "null": self.null_identifier,
         }
         handler = handlers.get(node.tag, None)
-        if handler:
+        if handler != None:
             return handler(node)
         else:
             if node.tag not in skip_list:
@@ -1035,6 +1095,8 @@ class CParser(BaseParser):
                     preproc_block.append({child.tag: res})
                 else:
                     result.append({child.tag: res})
+        if not result:
+            result.append({"blank_type": "{}"})
         return result
 
     def subscript_designator(self, xml):
@@ -1177,6 +1239,10 @@ class CParser(BaseParser):
                 types.append({child.tag: res})
             elif res := self.error_expression(child):
                 types.append({child.tag: res})
+            elif res := self.attribute_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.union_specifier(child):
+                types.append({child.tag: res})
             # declarators
             elif res := self.identifier(child):
                 declarator.append({child.tag: res})
@@ -1189,6 +1255,10 @@ class CParser(BaseParser):
             elif res := self.function_declarator(child):
                 declarator.append({child.tag: res})
             elif res := self.parenthesized_declarator(child):
+                declarator.append({child.tag: res})
+            # comment
+            elif res := self.comment(child):
+                # FIXME: handle comment
                 declarator.append({child.tag: res})
             else:
                 if child.tag not in ["semicolon", "comma"]:
@@ -1210,6 +1280,8 @@ class CParser(BaseParser):
             elif (res := self.goto_statement(child)):
                 statement.append({child.tag: res})
             elif (res := self.if_statement(child)):
+                statement.append({child.tag: res})
+            elif res := self.comment(child):
                 statement.append({child.tag: res})
             # 处理 if..else..语句
             elif (res := self.else_clause(child)):
@@ -1248,6 +1320,10 @@ class CParser(BaseParser):
                 result["elseif_clause"] = res
             elif (res := self.goto_statement(child)):
                 statement.append({child.tag: res})
+            elif res := self.comment(child):
+                statement.append({child.tag: res})
+            elif res := self.return_statement(child):
+                statement.append({child.tag: res})
             else:
                 if child.tag not in ["else"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -1263,6 +1339,20 @@ class CParser(BaseParser):
             if res := self.assignment_expression(child):
                 result.append({child.tag: res})
             elif res := self.update_expression(child):
+                result.append({child.tag: res})
+            elif res := self.string_literal(child):
+                result.append({child.tag: res})
+            elif res := self.field_expression(child):
+                result.append({child.tag: res})
+            elif res := self.concatenated_string(child):
+                result.append({child.tag: res})
+            elif res := self.comma_expression(child):
+                result.append({child.tag: res})
+            elif res := self.identifier(child):
+                result.append({child.tag: res})
+            elif res := self.pointer_expression(child):
+                result.append({child.tag: res})
+            elif res := self.pointer_expression(child):
                 result.append({child.tag: res})
             else:
                 if child.tag not in ["comma"]:
@@ -1290,10 +1380,14 @@ class CParser(BaseParser):
                 condition.append({child.tag: res})
             elif (res := self.declaration(child)):
                 condition.append({child.tag: res})
+            elif (res := self.parenthesized_expression(child)):
+                condition.append({child.tag: res})
             elif res := self.expression_statement(child):
                 statement.append({child.tag: res})
             elif (res := self.compound_statement(child)):
                 statement = res
+            elif res := self.subscript_expression(child):
+                statement.append({child.tag: res})
             else:
                 if child.tag not in ["for", "lparen", "rparen", "semicolon"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -1398,6 +1492,12 @@ class CParser(BaseParser):
                 _nodes.append({child.tag: res})
             elif res := self.return_statement(child):
                 _nodes.append({child.tag: res})
+            elif res := self.for_statement(child):
+                _nodes.append({child.tag: res})
+            elif res := self.switch_statement(child):
+                _nodes.append({child.tag: res})
+            elif res := self.labeled_statement(child):
+                _nodes.append({child.tag: res})
             else:
                 if child.tag not in ["case", "colon"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -1471,8 +1571,10 @@ class CParser(BaseParser):
                 result.append({child.tag: res})
             elif res := self.preproc_call(child):
                 result.append({child.tag: res})
+            elif res := self.enum_specifier(child):
+                result.append({child.tag: res})
             else:
-                if child.tag not in ["lbrace", "rbrace"]:
+                if child.tag not in ["lbrace", "rbrace", "semicolon"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
         if not result:
             result.append({"blank_type": ""})
@@ -1510,6 +1612,8 @@ class CParser(BaseParser):
         elif (res := self.return_statement(statement)):
             result["statement"] = {statement.tag: res}
         elif res := self.for_statement(statement):
+            result["statement"] = {statement.tag: res}
+        elif res := self.while_statement(statement):
             result["statement"] = {statement.tag: res}
         else:
             raise ValueError(f"Unhandled node: {statement.tag}")
@@ -1591,6 +1695,10 @@ class CParser(BaseParser):
                 types.append({child.tag: res})
             elif res := self.attribute_specifier(child):
                 types.append({child.tag: res})
+            elif res := self.sized_type_specifier(child):
+                types.append({child.tag: res})
+            elif res := self.comment(child):
+                types.append({child.tag: res})
             elif res := self.pointer_declarator(child):
                 types.append({"asterisk": res["asterisk"]})
                 fun = res["declarator"]["function_declarator"]
@@ -1638,6 +1746,8 @@ class CParser(BaseParser):
         for child in xml.getchildren():
             if (text := self.identifier(child)):
                 result[child.tag] = text
+            elif res := self.number_literal(child):
+                result[child.tag] = res
             elif res := self.field_identifier(child):
                 result[child.tag] = res
             elif child.tag == "asterisk":
@@ -1719,8 +1829,12 @@ class CParser(BaseParser):
                 statement.append({child.tag: res})
             elif res := self.field_declaration(child):
                 statement.append({child.tag: res})
+            elif res := self.struct_specifier(child):
+                statement.append({child.tag: res})
+            elif res := self.switch_statement(child):
+                statement.append({child.tag: res})
             else:
-                if child.tag not in ["endif"]:
+                if child.tag not in ["endif", "semicolon", "comma"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
         _result["statement"] = statement
         result.insert(0, {node.tag: _result})
@@ -1770,6 +1884,8 @@ class CParser(BaseParser):
             elif res := self.return_statement(child):
                 statement.append({child.tag: res})
             elif res := self.comment(child):
+                statement.append({child.tag: res})
+            elif res := self.preproc_include(child):
                 statement.append({child.tag: res})
             else:
                 if child.tag not in ["else"]:
@@ -1840,7 +1956,9 @@ class CParser(BaseParser):
         for child in xml.getchildren():
             if res := self.string_literal(child):
                 result.append({child.tag: res})
-            elif res:= self.system_lib_string(child):
+            elif res := self.system_lib_string(child):
+                result.append({child.tag: res})
+            elif res := self.comment(child):
                 result.append({child.tag: res})
             else:
                 if child.tag not in ["include"]:

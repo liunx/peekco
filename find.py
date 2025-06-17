@@ -129,7 +129,7 @@ def main():
             tree = etree.ElementTree(xml_root)
             flowchart = xml2_flowchart(tree.getroot(), is_root=True)
             tree.write(
-                target_file.with_suffix('.xml'), 
+                f"{target_file}.xml",
                 pretty_print=True, 
                 encoding="utf-8", 
                 xml_declaration=True

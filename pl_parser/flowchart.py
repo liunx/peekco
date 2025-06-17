@@ -561,16 +561,16 @@ def _lhs_rhs_node(node, lhs, rhs, parent_prefix="", is_last=False, path=""):
         attrib.update(_lines[0]["attrib"])
     else:
         if len(text) > 0:
-            lines.append(_to_line(child_prefix, SYMBOL_CONT, "".join(text), attrib, path=path+"/1"))
+            lines.append(_to_line(child_prefix, SYMBOL_CONT, " ".join(text), attrib, path=path+"/1"))
             text = []
             attrib = {}
         lines += _lines
     if len(text) > 0:
         if len(lines) > 0:
-            lines.append(_to_line(child_prefix, SYMBOL_STOP, "".join(text), attrib, path=path+"/2"))
+            lines.append(_to_line(child_prefix, SYMBOL_STOP, " ".join(text), attrib, path=path+"/2"))
         else:
             connector = _connector(is_last)
-            lines.append(_to_line(parent_prefix, connector, "".join(text), attrib, path))
+            lines.append(_to_line(parent_prefix, connector, " ".join(text), attrib, path))
     return lines
 
 
@@ -638,6 +638,14 @@ def function_definition(node, parent_prefix="", is_last=False, is_root=False, pa
     _node = node.xpath("./function_body")[0]
     lines += xml2_flowchart(_node, child_prefix, is_last=True, path=path+"/2")
     return lines
+
+
+def bitfield_clause(node, parent_prefix="", is_last=False, path=""):
+    _nodes = list(node.getchildren())
+    lines = xml2_flowchart(_nodes[0], parent_prefix, is_last, path=path)
+    text = f": {lines[0]['text']}"
+    connector = _connector(is_last)
+    return [_to_line(parent_prefix, connector, text, path=path)]
 
 
 def field_declaration(node, parent_prefix="", is_last=False, path=""):
@@ -990,6 +998,7 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "comma_expression": comma_expression,
         "preproc_block": preproc_block,
         "preproc_comment": preproc_comment,
+        "bitfield_clause": bitfield_clause,
     }
 
     if handler := handlers.get(node_tag):
