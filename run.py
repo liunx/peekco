@@ -1,7 +1,7 @@
 # Programming Languages Parser
 from pl_parser.cparser import CParser
 from pl_parser.pyparser import PyParser
-from pl_parser.flowchart import xml2_flowchart, show_flowchart
+from pl_parser.flowchart import xml2_flowchart
 import argparse
 from lxml import etree
 import json
@@ -51,9 +51,6 @@ def main():
     )
     parser.add_argument(
         "-j", "--json", action="store_true", help="Output AST as JSON format"
-    )
-    parser.add_argument(
-        "-f", "--flowchart", action="store_true", help="Output text based flowchart"
     )
     parser.add_argument("-o", "--output", type=str, help="Output file.", required=False)
     parser.add_argument(
@@ -107,21 +104,6 @@ def main():
         elif args.json:
             with open(args.output, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
-        return
-    # 可选：生成文本流程图
-    if args.flowchart:
-        if args.lang != "xml":
-            _nodes = parser_instance.parse()
-            for _node in _nodes:
-                xml_root = build_xml(_node)
-                tree = etree.ElementTree(xml_root)
-                flowchart = xml2_flowchart(tree.getroot(), is_root=True)
-                show_flowchart(flowchart)
-        else:
-            tree = parser_instance.getroot()
-            for child in tree.getchildren():
-                flowchart = xml2_flowchart(child, is_root=True)
-                show_flowchart(flowchart)
 
 
 if __name__ == "__main__":

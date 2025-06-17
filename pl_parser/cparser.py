@@ -42,6 +42,13 @@ class CParser(BaseParser):
             elif res := self.pointer_declarator(child):
                 result.append({"asterisk": res["asterisk"]})
                 result.append({"declarator": res["declarator"]})
+            elif res := self.function_declarator(child):
+                result.append({child.tag: res})
+            elif res := self.array_declarator(child):
+                result.append({child.tag: res})
+            else:
+                if child.tag not in ["semicolon"]:
+                    raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
     def field_declaration_list(self, xml):
@@ -51,6 +58,15 @@ class CParser(BaseParser):
         for child in xml.getchildren():
             if res := self.field_declaration(child):
                 result.append({child.tag: res})
+            elif res := self.comment(child):
+                result.append({child.tag: res})
+            elif res := self.preproc_ifdef(child):
+                result.append(res)
+            elif res := self.preproc_if(child):
+                result.append(res)
+            else:
+                if child.tag not in ["lbrace", "rbrace"]:
+                    raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
     def struct_specifier(self, xml):
@@ -62,6 +78,9 @@ class CParser(BaseParser):
                 result[child.tag] = res
             elif res := self.field_declaration_list(child):
                 result[child.tag] = res
+            else:
+                if child.tag not in ["struct"]:
+                    raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
     def union_specifier(self, xml):
@@ -957,32 +976,65 @@ class CParser(BaseParser):
         res = list(self.flatten(result[::-1]))
         return {"array_size_list": res[1:], "array_name": res[0]}
 
+    def _preproc_comment(self, text):
+        if text.find("#ifdef") > 0:
+            return "start"
+        elif text.find("#ifndef") > 0:
+            return "start"
+        elif text.find("#elif") > 0:
+            return "start"
+        elif text.find("#if") > 0:
+            return "start"
+        elif text.find("#else") > 0:
+            return "start"
+        elif text.find("#endif") > 0:
+            return "stop"
+        return None
+
+    def _initializer_list_node(self, node):
+        skip_list = ["lbrace", "rbrace", "comma"]
+        handlers = {
+            "identifier": self.identifier,
+            "number_literal": self.number_literal,
+            "string_literal": self.string_literal,
+            "initializer_list": self.initializer_list,
+            "initializer_pair": self.initializer_pair,
+            "call_expression": self.call_expression,
+            "pointer_expression": self.pointer_expression,
+            "null": self.null_identifier,
+        }
+        handler = handlers.get(node.tag, None)
+        if handler:
+            return handler(node)
+        else:
+            if node.tag not in skip_list:
+                raise ValueError(f"Unhandled node: {node.tag}")
+        return None
+
     def initializer_list(self, xml):
         if xml.tag != "initializer_list":
             return None
         result = []
+        preproc_block = []
+        in_preproc = False
         for child in xml.getchildren():
-            if (res := self.identifier(child)):
-                result.append({child.tag: res})
-            elif (res := self.number_literal(child)):
-                result.append({child.tag: res})
-            elif (res := self.string_literal(child)):
-                result.append({child.tag: res})
-            elif (res := self.initializer_list(child)):
-                result.append({child.tag: res})
-            elif (res := self.initializer_pair(child)):
-                result.append({child.tag: res})
-            elif res := self.call_expression(child):
-                result.append({child.tag: res})
-            elif res := self.pointer_expression(child):
-                result.append({child.tag: res})
-            elif res := self.null_identifier(child):
-                result.append({child.tag: res})
-            elif res := self.comment(child):
-                result.append({child.tag: res})
-            else:
-                if child.tag not in ["lbrace", "rbrace", "comma"]:
-                    raise ValueError(f"Unhandled node: {child.tag}")
+            if res := self.comment(child):
+                if self._preproc_comment(res) == "start":
+                    preproc_block.append({"preproc_comment": res})
+                    in_preproc = True
+                elif self._preproc_comment(res) == "stop":
+                    if len(preproc_block) > 0:
+                        result.append({"preproc_block": preproc_block})
+                        preproc_block = []
+                        in_preproc = False
+                else:
+                    result.append({child.tag: res})
+                continue
+            if res := self._initializer_list_node(child):
+                if in_preproc:
+                    preproc_block.append({child.tag: res})
+                else:
+                    result.append({child.tag: res})
         return result
 
     def subscript_designator(self, xml):
@@ -1599,7 +1651,7 @@ class CParser(BaseParser):
     def _condition_statement(self, node):
         result = []
         _result = {}
-        _nodes = [child for child in node.getchildren()]
+        _nodes = list(node.getchildren())
         # attrib
         _result["text"] = self._text(_nodes[0])
         # condition
@@ -1664,6 +1716,8 @@ class CParser(BaseParser):
             elif res := self.do_statement(child):
                 statement.append({child.tag: res})
             elif res := self.compound_statement(child):
+                statement.append({child.tag: res})
+            elif res := self.field_declaration(child):
                 statement.append({child.tag: res})
             else:
                 if child.tag not in ["endif"]:
