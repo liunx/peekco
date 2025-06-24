@@ -93,10 +93,14 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" ", path=""):
     lines = []
     text = []
     attrib = dict(node.attrib) if node.attrib else {}
+    connector = _connector(is_last)
     child_prefix = _child_prefix(parent_prefix, is_last)
     # left operand
     _node = node.xpath("./left_operand")[0]
-    _lines = _node_to_lines(_node, child_prefix, path=path+"/1")
+    if len(_node.getchildren()) > 1:
+        _lines = _node_to_lines(_node, child_prefix, path=path+"/1")
+    else:
+        _lines = xml2_flowchart(_node.getchildren()[0], child_prefix, path=path+"/1")
     if len(_lines) == 1:
         if _lines[0]["attrib"] and len(_node.getchildren()) > 1:
             lines += _lines
@@ -110,7 +114,10 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" ", path=""):
     text.append(_node.text.strip())
     # right operand
     _node = node.xpath("./right_operand")[0]
-    _lines = _node_to_lines(_node, child_prefix, is_last=True, path=path+"/2")
+    if len(_node.getchildren()) > 1:
+        _lines = _node_to_lines(_node, child_prefix, is_last=True, path=path+"/2")
+    else:
+        _lines = xml2_flowchart(_node.getchildren()[0], child_prefix, is_last=True, path=path+"/2")
     if len(_lines) == 1:
         if _lines[0]["attrib"] and len(_node.getchildren()) > 1:
             if len(text) > 0:
@@ -125,14 +132,13 @@ def _lhs_op_rhs(node, parent_prefix="", is_last=False, sep=" ", path=""):
     else:
         if len(text) > 0:
             text = " ".join(text)
-            lines.append(_to_line(child_prefix, SYMBOL_CONT, text, attrib, path=path+"/1"))
+            lines.append(_to_line(parent_prefix, connector, text, attrib, path=path))
             text = []
             attrib = {}
         lines += _lines
     if len(text) > 0:
-        connector = _connector(is_last)
         if len(lines) > 0:
-            lines.append(_to_line(child_prefix, SYMBOL_STOP, sep.join(text), attrib, path=path+"/2"))
+            lines.append(_to_line(child_prefix, SYMBOL_STOP, sep.join(text), attrib, path=path+"/1"))
         else:
             lines.append(_to_line(parent_prefix, connector, sep.join(text), attrib, path=path))
     return lines
@@ -298,14 +304,7 @@ def pointer_expression(node, parent_prefix="", is_last=False, path=""):
 
 
 def assignment_expression(node, parent_prefix="", is_last=False, path=""):
-    lines = []
-    _lines = _lhs_op_rhs(node, parent_prefix, is_last, path=path)
-    if len(_lines) > 1:
-        node_tag = zh_tags.get(node.tag, node.tag)
-        connector = _connector(is_last)
-        lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
-    lines += _lines
-    return lines
+    return _lhs_op_rhs(node, parent_prefix, is_last, path=path)
 
 
 def pointer_declarator(node, parent_prefix="", is_last=False, path=""):
@@ -501,15 +500,7 @@ def while_statement(node, parent_prefix="", is_last=False, path=""):
 
 
 def init_declarator(node, parent_prefix="", is_last=False, path=""):
-    lines = []
-    _lines = _lhs_op_rhs(node, parent_prefix, is_last, path=path)
-    if len(_lines) == 1:
-        return _lines
-    node_tag = zh_tags.get(node.tag, node.tag)
-    connector = _connector(is_last)
-    lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
-    lines += _lines
-    return lines
+    return _lhs_op_rhs(node, parent_prefix, is_last, path=path)
 
 
 def initializer_pair(node, parent_prefix="", is_last=False, path=""):
@@ -569,6 +560,8 @@ def declarator_type_list(node, parent_prefix="", is_last=False, path=""):
 
 
 def declarator_list(node, parent_prefix="", is_last=False, path=""):
+    if len(node.getchildren()) == 1:
+        return xml2_flowchart(node.getchildren()[0], parent_prefix, is_last, path=path)
     return _node_to_lines(node, parent_prefix, is_last, sep=", ", path=path)
 
 
@@ -576,7 +569,9 @@ def _lhs_rhs_node(node, lhs, rhs, parent_prefix="", is_last=False, path=""):
     lines = []
     text = []
     attrib = node.attrib
+    node_tag = zh_tags.get(node.tag, node.tag)
     child_prefix = _child_prefix(parent_prefix, is_last)
+    connector = _connector(is_last)
     # type list
     _node = node.xpath(f"./{lhs}")[0]
     _lines = xml2_flowchart(_node, child_prefix, is_last, path=path+"/1")
@@ -593,26 +588,21 @@ def _lhs_rhs_node(node, lhs, rhs, parent_prefix="", is_last=False, path=""):
         attrib.update(_lines[0]["attrib"])
     else:
         if len(text) > 0:
-            lines.append(_to_line(child_prefix, SYMBOL_CONT, " ".join(text), attrib, path=path+"/1"))
+            lines.append(_to_line(parent_prefix, connector, " ".join(text), attrib, path=path))
             text = []
             attrib = {}
-        lines += _lines
+        lines += xml2_flowchart(_node, child_prefix, is_last=True, path=path+"/1")
     if len(text) > 0:
         if len(lines) > 0:
+            lines.insert(0, _to_line(parent_prefix, connector, node_tag, path=path))
             lines.append(_to_line(child_prefix, SYMBOL_STOP, " ".join(text), attrib, path=path+"/2"))
         else:
-            connector = _connector(is_last)
             lines.append(_to_line(parent_prefix, connector, " ".join(text), attrib, path))
     return lines
 
 
 def declaration(node, parent_prefix="", is_last=False, path=""):
-    node_tag = zh_tags.get(node.tag, node.tag)
-    lines = _lhs_rhs_node(node, "declarator_type_list", "declarator_list", parent_prefix, is_last, path)
-    connector = _connector(is_last)
-    if len(lines) > 1:
-        lines.insert(0, _to_line(parent_prefix, connector, node_tag, path=path))
-    return lines
+    return _lhs_rhs_node(node, "declarator_type_list", "declarator_list", parent_prefix, is_last, path)
 
 
 def parameter_list(node, parent_prefix="", is_last=False, path=""):

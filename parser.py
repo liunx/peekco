@@ -63,8 +63,6 @@ class CodeParser:
             if res := child.xpath("./identifier"):
                 _name = res[0].text.strip()
                 self.mark_call(child)
-                if res := self.get_path(_name):
-                    child.set("path", res)
                 self.build_callgraph(child, _name, level-1)
         return result
 
