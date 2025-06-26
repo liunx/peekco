@@ -2,6 +2,7 @@ from find import FileFinder
 import argparse
 from lxml import etree
 from pathlib import Path
+from copy import deepcopy
 
 
 def find_matching_files(source, ext=None, exclude=None):
@@ -28,6 +29,13 @@ class CodeParser:
     def __init__(self, xml_map):
         self.xml_map = xml_map
         self.tree_root = etree.Element("root")
+        self.handlers = {
+            "declaration": self.default,
+            "init_declarator": self.default,
+            "assignment_expression": self.default,
+            "cast_expression": self.default,
+            "for_statement": self.default,
+        }
 
     def find_function(self, name):
         """查找指定名称的函数"""
@@ -48,12 +56,16 @@ class CodeParser:
                     return k.with_suffix("").as_posix()
         return None
 
+    def default(self, node):
+        """默认处理"""
+        node.set("mark", "true")
+
     def mark_call(self, node):
         """标记函数调用"""
         node.set("mark", "true")
         for _node in node.iterancestors():
-            if _node.tag in ["init_declarator", "declaration", "assignment_expression"]:
-                _node.set("mark", "true")
+            if handler := self.handlers.get(_node.tag):
+                handler(_node)
 
     def find_callees(self, node, level):
         """查找函数调用的被调用者"""
@@ -74,9 +86,10 @@ class CodeParser:
         res = self.find_function(name)
         for k, v in res.items():
             for node in v:
-                node.set("path", k)
-                parent.append(node)
-                self.find_callees(node, level)
+                _node = deepcopy(node)
+                _node.set("path", k)
+                parent.append(_node)
+                self.find_callees(_node, level)
 
     def save_result(self, filename="tree_root.xml"):
         """保存结果树到文件"""
@@ -107,6 +120,12 @@ def main():
         default=3,
         help="Define the nested depth for call graph generation. Default is 3.",
     )
+    parser.add_argument(
+        "--func",
+        type=str,
+        default="main",
+        help="Function name for build callgraph.",
+    )
     args = parser.parse_args()
 
     # 文件相关处理
@@ -115,7 +134,7 @@ def main():
 
     code_parser = CodeParser(xml_map)
     tree_root = code_parser.tree_root
-    code_parser.build_callgraph(tree_root, "main", args.level)
+    code_parser.build_callgraph(tree_root, args.func, args.level)
     code_parser.save_result()
 
 

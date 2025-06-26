@@ -14,6 +14,7 @@ zh_tags = {
     "true_expr": "真值表达式",
     "false_expr": "假值表达式",
     "call_expression": "调用函数",
+    "cast_expression": "类型转换",
     "declaration": "变量声明",
     "declarator_list": "变量列表",
     "init_declarator": "变量初始化",
@@ -191,7 +192,7 @@ def _condition_and_statement(node, parent_prefix="", is_last=False, path=""):
         sep = "; "
     # condition may empty!
     _lines = []
-    if len(_node) > 0:
+    if len(_node.getchildren()) > 0:
         _lines = _node_to_lines(_node, child_prefix, sep=sep, path=path+"/1")
     if len(_lines) == 0:
         lines.append(_to_line(parent_prefix, connector, node_tag, path=path))
@@ -203,6 +204,8 @@ def _condition_and_statement(node, parent_prefix="", is_last=False, path=""):
         lines += _lines
     # statement
     _node = node.xpath("./statement")[0]
+    if len(_node.getchildren()) == 1:
+        _node = _node.getchildren()[0]
     _nodes = list(_node.getchildren())
     for i, child in enumerate(_nodes):
         is_child_last = i == len(_nodes) - 1
@@ -214,7 +217,11 @@ def _collapse_node(node, parent_prefix="", is_last=False, sep=" ", path=""):
     lines = []
     text = []
     attrib = dict(node.attrib) if node.attrib else {}
-    _nodes = list(node.getchildren())
+    _nodes = []
+    for child in node.getchildren():
+        if child.get("skip", "false") == "false":
+            child.attrib.update(attrib)
+            _nodes.append(child)
     connector = _connector(is_last)
     previous_connector = connector
     index = 1
@@ -223,17 +230,8 @@ def _collapse_node(node, parent_prefix="", is_last=False, sep=" ", path=""):
         current_connector = SYMBOL_STOP if is_child_last else SYMBOL_CONT
         _lines = xml2_flowchart(child, parent_prefix, is_child_last, path=path+f"/{index}")
         if len(_lines) == 1:
-            if _lines[0]["attrib"] and len(child.getchildren()) > 1:
-                if len(text) > 0:
-                    lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{index}"))
-                    index += 1
-                    text = []
-                    attrib = {}
-                lines += _lines
-                index += 1
-            else:
-                text.append(_lines[0]["text"])
-                attrib.update(_lines[0]["attrib"])
+            text.append(_lines[0]["text"])
+            attrib.update(_lines[0]["attrib"])
         else:
             if len(text) > 0:
                 lines.append(_to_line(parent_prefix, previous_connector, sep.join(text), attrib, path=path+f"/{index}"))
@@ -285,7 +283,16 @@ def binary_expression(node, parent_prefix="", is_last=False, path=""):
 
 
 def call_expression(node, parent_prefix="", is_last=False, path=""):
-    return _node_to_lines(node, parent_prefix, is_last, sep="", path=path)
+    _node = None
+    if res := node.xpath("./function_definition"):
+        _node = res[0]
+        _node.set("skip", "true")
+    lines = _node_to_lines(node, parent_prefix, is_last, sep="", path=path)
+    if len(lines) == 1 and _node is not None:
+        child_prefix = _child_prefix(parent_prefix, is_last)
+        lines += xml2_flowchart(_node, child_prefix, is_last, path=path+"/1")
+        _node.set("skip", "false")
+    return lines
 
 
 def argument_list(node, parent_prefix="", is_last=False, path=""):
@@ -591,6 +598,7 @@ def _lhs_rhs_node(node, lhs, rhs, parent_prefix="", is_last=False, path=""):
             lines.append(_to_line(parent_prefix, connector, " ".join(text), attrib, path=path))
             text = []
             attrib = {}
+        # re-parse the node again!
         lines += xml2_flowchart(_node, child_prefix, is_last=True, path=path+"/1")
     if len(text) > 0:
         if len(lines) > 0:
@@ -652,11 +660,8 @@ def function_definition(node, parent_prefix="", is_last=False, path="/1"):
     lines = []
     _node = node.xpath("./function_head/function_name")[0]
     text = f"{_node.text.strip()}()"
-    if node.attrib:
-        _text = []
-        for k, v in node.attrib.items():
-            _text.append(f'{k}="{v}"')
-        text += "[" + ", ".join(_text) + "]"
+    if res := node.attrib.get("path", None):
+        text += f"[{res}]"
     connector = _connector(is_last)
     lines.append(_to_line(parent_prefix, connector, text, attrib=node.attrib, path=path))
     child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)

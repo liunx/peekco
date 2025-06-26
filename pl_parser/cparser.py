@@ -850,8 +850,10 @@ class CParser(BaseParser):
         result = {}
         condition = []
         statement = []
-        for child in xml.getchildren():
-            statement += self._parse_node(child, ["for", "lparen", "rparen", "semicolon"])
+        _nodes = list(xml.getchildren())
+        for child in _nodes[:-1]:
+            condition += self._parse_node(child, ["for", "lparen", "rparen", "semicolon"])
+        statement = self._parse_node(_nodes[-1])
         result["condition"] = condition
         result["statement"] = statement
         return result
