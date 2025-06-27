@@ -1,8 +1,9 @@
 from find import FileFinder
 import argparse
 from lxml import etree
-from pathlib import Path
 from copy import deepcopy
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+import threading
 
 
 def find_matching_files(source, ext=None, exclude=None):
@@ -36,6 +37,7 @@ class CodeParser:
             "cast_expression": self.default,
             "for_statement": self.default,
         }
+        self.lock = threading.Lock()  # 添加线程锁
 
     def find_function(self, name):
         """查找指定名称的函数"""
@@ -78,18 +80,56 @@ class CodeParser:
                 self.build_callgraph(child, _name, level-1)
         return result
 
-    def build_callgraph(self, parent, name, level=0):
-        """查找调用图，当前为空实现"""
+    def build_callgraph(self, parent, name, level=0, max_threads=None):
+        """优化后的多线程递归调用图构建"""
         if level < 0:
             return
-        # function_definitions
-        res = self.find_function(name)
-        for k, v in res.items():
-            for node in v:
-                _node = deepcopy(node)
-                _node.set("path", k)
-                parent.append(_node)
-                self.find_callees(_node, level)
+        # 使用单个线程池执行所有任务
+        with ThreadPoolExecutor(max_workers=max_threads) as executor:
+            # 使用队列管理待处理任务
+            task_queue = [(parent, name, level)]
+            futures = []
+            while task_queue or futures:
+                # 提交新任务
+                while task_queue:
+                    current_parent, current_name, current_level = task_queue.pop()
+                    res = self.find_function(current_name)
+                    for k, v in res.items():
+                        for node in v:
+                            futures.append(
+                                executor.submit(
+                                    self._process_node_recursive,
+                                    current_parent,
+                                    node,
+                                    k,
+                                    current_level,
+                                    task_queue,
+                                )
+                            )
+                # 处理已完成的任务
+                if futures:
+                    done, pending = wait(futures, return_when=FIRST_COMPLETED)
+                    # 将pending转换回列表
+                    futures = list(pending)
+                    # 检查是否有异常
+                    for future in done:
+                        future.result()
+
+    def _process_node_recursive(self, parent, node, path, level, task_queue):
+        """处理节点并添加后续任务到队列"""
+        _node = deepcopy(node)
+        _node.set("path", path)
+
+        with self.lock:
+            parent.append(_node)
+
+        # 收集下一级任务
+        for child in _node.iter("call_expression"):
+            if res := child.xpath("./identifier"):
+                _name = res[0].text.strip()
+                self.mark_call(child)
+                if level > 1:  # 还有递归深度
+                    task_queue.append((child, _name, level-1))
 
     def save_result(self, filename="tree_root.xml"):
         """保存结果树到文件"""
@@ -126,6 +166,12 @@ def main():
         default="main",
         help="Function name for build callgraph.",
     )
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="Maximum number of threads to use. Default is None (use system default).",
+    )
     args = parser.parse_args()
 
     # 文件相关处理
@@ -134,7 +180,7 @@ def main():
 
     code_parser = CodeParser(xml_map)
     tree_root = code_parser.tree_root
-    code_parser.build_callgraph(tree_root, args.func, args.level)
+    code_parser.build_callgraph(tree_root, args.func, args.level, args.threads)
     code_parser.save_result()
 
 
