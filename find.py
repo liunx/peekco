@@ -94,22 +94,41 @@ def main():
         default=[],
         help="File extension to filter (e.g., .py, .txt). Use this option multiple times for multiple extensions.",
     )
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
         "--exclude",
         action="append",
         default=[],
         help="Directory to exclude from search (relative to the source directory).",
     )
+    group.add_argument(
+        "--include",
+        action="append",
+        default=[],
+        help="Directory to include in search (relative to the source directory). Only these directories will be searched.",
+    )
     args = parser.parse_args()
+
+    # 验证不能同时使用include和exclude
+    if args.include and args.exclude:
+        parser.error("--include and --exclude cannot be used together")
 
     # 创建目标目录
     target_root = Path(args.target).resolve()
     target_root.mkdir(parents=True, exist_ok=True)
 
     finder = FileFinder(
-        root_dir=args.source, extensions=args.ext, excludes=args.exclude
+        root_dir=args.source,
+        extensions=args.ext,
+        excludes=args.exclude if not args.include else []
     )
     files = finder.find_files(output_all=not args.ext)
+
+    # 如果有include参数，过滤文件列表
+    if args.include:
+        include_paths = [Path(finder.root_dir / p).resolve() for p in args.include]
+        files = [f for f in files if any(str(f).startswith(str(p)) for p in include_paths)]
+
     for file in files:
         rel_path = file.relative_to(finder.root_dir)
         print(rel_path)
