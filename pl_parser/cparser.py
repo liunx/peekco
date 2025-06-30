@@ -162,7 +162,7 @@ class CParser(BaseParser):
             return None
         result = []
         for child in xml.getchildren():
-            result += self._parse_node(child, ["semicolon"])
+            result += self._parse_node(child, ["semicolon", "comma"])
         return result
 
     def field_declaration_list(self, xml):
@@ -247,22 +247,20 @@ class CParser(BaseParser):
         if xml.tag != "pointer_declarator":
             return None
         result = {}
-        count = 0
-        declarator = None
-        for child in xml.iter():
-            if child.tag == xml.tag:
-                count += 1
-            elif (res := self.identifier(child)):
-                declarator = {child.tag: res}
-                break
-            elif res := self.type_identifier(child):
-                declarator = {child.tag: res}
-                break
-            elif (res := self.function_declarator(child)):
-                declarator = {child.tag: res}
-                break
-            elif res := self.field_identifier(child):
-                declarator = {child.tag: res}
+        count = 1
+        _node = xml
+        declarator = {}
+        while True:
+            fount = False
+            for child in _node.getchildren():
+                if child.tag == xml.tag:
+                    count += 1
+                    fount = True
+                    _node = child
+                    break
+                elif res := self._parse_node(child, ["asterisk"]):
+                    declarator.update(res[0])
+            if not fount:
                 break
         result["asterisk"] = "*" * count
         result["declarator"] = declarator
@@ -1029,38 +1027,33 @@ class CParser(BaseParser):
     def function_definition(self, xml):
         if xml.tag != "function_definition":
             return
+        result = {}
+        _nodes = list(xml.getchildren())
+        # types
         types = []
-        result = {"function_body": []}
-        for child in xml.getchildren():
-            if res := self.struct_specifier(child):
-                types.append({child.tag: res})
-            elif res := self.primitive_type(child):
-                types.append({child.tag: res})
-            elif res := self.storage_class_specifier(child):
-                types.append({child.tag: res})
-            elif res := self.type_identifier(child):
-                types.append({child.tag: res})
-            elif res := self.type_qualifier(child):
-                types.append({child.tag: res})
-            elif res := self.enum_specifier(child):
-                types.append({child.tag: res})
-            elif res := self.attribute_specifier(child):
-                types.append({child.tag: res})
-            elif res := self.sized_type_specifier(child):
-                types.append({child.tag: res})
-            elif res := self.comment(child):
-                types.append({child.tag: res})
-            elif res := self.pointer_declarator(child):
-                types.append({"asterisk": res["asterisk"]})
-                fun = res["declarator"]["function_declarator"]
-            elif res := self.error_expression(child):
-                types.append(res)
-            elif res := self.function_declarator(child):
-                fun = res
-            elif res := self.compound_statement(child):
-                result["function_body"] = res
-            else:
-                raise ValueError(f"Unhandled node: {child.tag}")
+        for child in _nodes[:-2]:
+            types += self._parse_node(child)
+        # declarator
+        child = _nodes[-2]
+        if res := self.pointer_declarator(child):
+            types.append({"asterisk": res["asterisk"]})
+            # handle types of attribute releated
+            fun = res["declarator"]["function_declarator"]
+            if _res := res["declarator"].get("identifier"):
+                types.append({"identifier": _res})
+        elif res := self.function_declarator(child):
+            fun = res
+        elif res := self.compound_statement(child):
+            result["function_body"] = res
+        else:
+            raise ValueError(f"Unhandled node: {child.tag}")
+        # compound
+        child = _nodes[-1]
+        if res := self.compound_statement(child):
+            result["function_body"] = res
+        else:
+            raise ValueError(f"Unhandled node: {child.tag}")
+        # the final result
         result["function_head"] = {
             "function_name": fun["identifier"],
             "parameter_list": fun.get("parameter_list", []),
