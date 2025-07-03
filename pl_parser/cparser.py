@@ -80,6 +80,8 @@ class CParser(BaseParser):
             "pointer_expression": self.pointer_expression,
             "parenthesized_expression": self.parenthesized_expression,
             "sizeof_expression": self.sizeof_expression,
+            "offsetof_expression": self.offsetof_expression,
+            "alignof_expression": self.alignof_expression,
             "conditional_expression": self.conditional_expression,
             "subscript_expression": self.subscript_expression,
             "comma_expression": self.comma_expression,
@@ -258,6 +260,9 @@ class CParser(BaseParser):
                     fount = True
                     _node = child
                     break
+                elif res := self.error_expression(child):
+                    # FIXME: handle attributes
+                    pass
                 elif res := self._parse_node(child, ["asterisk"]):
                     declarator.update(res[0])
             if not fount:
@@ -472,6 +477,22 @@ class CParser(BaseParser):
             result += self._parse_node(child, ["lparen", "rparen", "sizeof"])
         return result
 
+    def offsetof_expression(self, xml):
+        if xml.tag!= "offsetof_expression":
+            return None
+        result = []
+        for child in xml.getchildren():
+            result += self._parse_node(child, ["lparen", "rparen", "comma", "offsetof"])
+        return result
+
+    def alignof_expression(self, xml):
+        if xml.tag!= "alignof_expression":
+            return None
+        result = []
+        for child in xml.getchildren():
+            result += self._parse_node(child, ["lparen", "rparen", "__alignof__"])
+        return result
+
     def abstract_parenthesized_declarator(self, xml):
         if xml.tag != "abstract_parenthesized_declarator":
             return None
@@ -596,6 +617,9 @@ class CParser(BaseParser):
                 result[child.tag] = text
             # __attribute__
             elif res := self.attribute_specifier(child):
+                result[child.tag] = res
+            # attributes
+            elif res := self.call_expression(child):
                 result[child.tag] = res
             else:
                 if child.tag not in ["lparen", "rparen"]:
@@ -780,12 +804,6 @@ class CParser(BaseParser):
                 statement = res
             elif (res := self.compound_statement(child)):
                 statement = res
-            elif (res := self.goto_statement(child)):
-                statement.append({child.tag: res})
-            elif (res := self.if_statement(child)):
-                statement.append({child.tag: res})
-            elif res := self.comment(child):
-                statement.append({child.tag: res})
             # 处理 if..else..语句
             elif (res := self.else_clause(child)):
                 if "elseif_clause" in res:
@@ -793,17 +811,8 @@ class CParser(BaseParser):
                     del res["elseif_clause"]
                 else:
                     result[child.tag] = res
-            elif (res := self.for_statement(child)):
-                statement.append({child.tag: res})
-            elif (res := self.return_statement(child)):
-                statement.append({child.tag: res})
-            elif (res := self.break_statement(child)):
-                statement.append({child.tag: res})
-            elif (res := self.continue_statement(child)):
-                statement.append({child.tag: res})
             else:
-                if child.tag not in ["if"]:
-                    raise ValueError(f"Unhandled node: {child.tag}")
+                statement += self._parse_node(child, ["if"])
         if statement:
             result["statement"] = statement
         return result
@@ -821,15 +830,8 @@ class CParser(BaseParser):
             # else-if 子句
             elif (res := self.if_statement(child)):
                 result["elseif_clause"] = res
-            elif (res := self.goto_statement(child)):
-                statement.append({child.tag: res})
-            elif res := self.comment(child):
-                statement.append({child.tag: res})
-            elif res := self.return_statement(child):
-                statement.append({child.tag: res})
             else:
-                if child.tag not in ["else"]:
-                    raise ValueError(f"Unhandled node: {child.tag}")
+                statement += self._parse_node(child, ["else"])
         if statement:
             result["statement"] = statement
         return result
@@ -869,6 +871,8 @@ class CParser(BaseParser):
                 statement = res
             elif (res := self.compound_statement(child)):
                 statement = res
+            elif res := self.if_statement(child):
+                statement.append({child.tag: res})
             else:
                 if child.tag not in ["while"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -963,6 +967,8 @@ class CParser(BaseParser):
             return
         result = []
         for child in xml.getchildren():
+            if child.attrib.get("skip", "false") == "true":
+                continue
             if (res := self.labeled_statement(child)):
                 result.append({child.tag: res["label"]})
                 result.append(res["statement"])
@@ -1028,7 +1034,13 @@ class CParser(BaseParser):
         if xml.tag != "function_definition":
             return
         result = {}
-        _nodes = list(xml.getchildren())
+        _nodes = []
+        comment = None
+        for child in list(xml):
+            if child.tag == "comment":
+                comment = child
+            else:
+                _nodes.append(child)
         # types
         types = []
         for child in _nodes[:-2]:
@@ -1047,6 +1059,8 @@ class CParser(BaseParser):
             result["function_body"] = res
         else:
             raise ValueError(f"Unhandled node: {child.tag}")
+        # comment
+        # FIXME: handle commented attributes
         # compound
         child = _nodes[-1]
         if res := self.compound_statement(child):
@@ -1072,20 +1086,12 @@ class CParser(BaseParser):
     def error_expression(self, xml):
         if xml.tag != "ERROR":
             return None
-        result = {}
+        result = []
         for child in xml.getchildren():
-            if (text := self.identifier(child)):
-                result[child.tag] = text
-            elif res := self.number_literal(child):
-                result[child.tag] = res
-            elif res := self.field_identifier(child):
-                result[child.tag] = res
-            elif child.tag == "asterisk":
-                result[child.tag] = self._text(child)
-            elif res := self.gnu_asm_expression(child):
-                result[child.tag] = res
+            if child.tag == "asterisk":
+                result.append({child.tag: self._text(child)})
             else:
-                raise ValueError(f"Unhandled node: {child.tag}")
+                result += self._parse_node(child, ["lparen", "rparen"])
         return result
 
     def _condition_statement(self, node):
@@ -1126,7 +1132,7 @@ class CParser(BaseParser):
         result = {}
         statement = []
         for child in xml.getchildren():
-            statement += self._parse_node(child, ["else"])
+            statement += self._parse_node(child, ["else", "semicolon"])
         result["statement"] = statement
         return result
 

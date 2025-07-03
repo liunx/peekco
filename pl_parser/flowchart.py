@@ -442,6 +442,20 @@ def sizeof_expression(node, parent_prefix="", is_last=False, path=""):
     return lines
 
 
+def offsetof_expression(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path, sep=", ")
+    if len(lines) == 1:
+        lines[0]["text"] = f"offsetof({lines[0]['text']})"
+    return lines
+
+
+def alignof_expression(node, parent_prefix="", is_last=False, path=""):
+    lines = _node_to_lines(node, parent_prefix, is_last, path=path, sep=", ")
+    if len(lines) == 1:
+        lines[0]["text"] = f"__alignof__({lines[0]['text']})"
+    return lines
+
+
 def type_descriptor(node, parent_prefix="", is_last=False, path=""):
     lines = _node_to_lines(node, parent_prefix, is_last, path=path)
     if len(lines) == 1:
@@ -763,7 +777,7 @@ def iterate_macro(node, parent_prefix="", is_last=False, path=""):
     lines.append(_to_line(parent_prefix, connector, head, path=path))
     _node = node.xpath("./iterate_macro_body")[0]
     child_prefix = parent_prefix + (INDENT_LAST if is_last else INDENT_CONT)
-    lines += xml2_flowchart(_node, child_prefix, is_last=True, path=path)
+    lines += xml2_flowchart(_node, child_prefix, is_last=True, path=path+"/1")
     return lines
 
 
@@ -948,6 +962,8 @@ def xml2_flowchart(node, parent_prefix="", is_last=False, is_root=False, path="/
         "parenthesized_declarator": parenthesized_declarator,
         "cast_expression": cast_expression,
         "sizeof_expression": sizeof_expression,
+        "offsetof_expression": offsetof_expression,
+        "alignof_expression": alignof_expression,
         "initializer_pair": initializer_pair,
         "declaration": declaration,
         "declarator_type_list": declarator_type_list,
