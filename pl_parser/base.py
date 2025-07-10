@@ -1,3 +1,4 @@
+import sys
 from tree_sitter import Parser
 from lxml import etree as ET
 
@@ -33,7 +34,7 @@ class BaseParser:
             else:
                 yield item
 
-    def _walk(self, node, depth=0, detailed=False):
+    def _walk(self, node, depth=0, detailed=False, error_only=False):
         indent = "  " * depth
         if detailed:
             text = (
@@ -44,13 +45,25 @@ class BaseParser:
             line = f"{indent}{node.type} ({node.start_byte}-{node.end_byte}) '{text}'"
         else:
             line = f"{indent}{node.type}"
-        print(line)
+        if error_only:
+            if node.type == "ERROR":
+                if self.error_count > 3:
+                    sys.exit(-1)
+                self.error_count += 1
+                self.error_lines = 0
+            if self.error_lines < 5:
+                print(line)
+                self.error_lines += 1
+        else:
+            print(line)
         for child in node.children:
-            self._walk(child, depth + 1, detailed)
+            self._walk(child, depth + 1, detailed, error_only)
 
-    def show_syntax_tree(self, detailed=False):
+    def show_syntax_tree(self, detailed=False, error_only=False):
         print("\nSyntax Tree Structure:")
-        self._walk(self.root_node, detailed=detailed)
+        self.error_lines = 99
+        self.error_count = 0
+        self._walk(self.root_node, detailed=detailed, error_only=error_only)
 
     def walk(self, node):
         handler_name = f"handle_{node.type.replace(' ', '_')}"

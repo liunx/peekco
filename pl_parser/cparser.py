@@ -34,6 +34,7 @@ class CParser(BaseParser):
             "attribute_specifier": self.attribute_specifier,
             "storage_class_specifier": self.storage_class_specifier,
             "sized_type_specifier": self.sized_type_specifier,
+            "macro_type_specifier": self.macro_type_specifier,
             # qualifiers
             "type_qualifier": self.type_qualifier,
             # declarators
@@ -43,6 +44,7 @@ class CParser(BaseParser):
             "abstract_parenthesized_declarator": self.abstract_parenthesized_declarator,
             "abstract_function_declarator": self.abstract_function_declarator,
             "abstract_pointer_declarator": self.abstract_pointer_declarator,
+            "abstract_array_declarator": self.abstract_array_declarator,
             "parenthesized_declarator": self.parenthesized_declarator,
             "init_declarator": self.init_declarator,
             # designators
@@ -186,15 +188,9 @@ class CParser(BaseParser):
     def union_specifier(self, xml):
         if xml.tag != "union_specifier":
             return None
-        result = {}
+        result = []
         for child in xml.getchildren():
-            if res := self.field_declaration_list(child):
-                result[child.tag] = res
-            elif res := self.type_identifier(child):
-                result[child.tag] = res
-            else:
-                if child.tag not in ["union"]:
-                    raise ValueError(f"Unhandled node: {child.tag}")
+            result += self._parse_node(child, ["union"])
         return result
 
     def enumerator(self, xml):
@@ -243,6 +239,14 @@ class CParser(BaseParser):
             else:
                 if child.tag not in ["__attribute__", "lparen", "rparen"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
+        return result
+
+    def macro_type_specifier(self, xml):
+        if xml.tag != "macro_type_specifier":
+            return None
+        result = []
+        for child in list(xml):
+            result += self._parse_node(child, ['lparen', 'rparen'])
         return result
 
     def pointer_declarator(self, xml):
@@ -390,7 +394,13 @@ class CParser(BaseParser):
         if xml.tag!= "assignment_expression":
             return None
         result = {}
-        left_operand, op, right_operand = list(xml.getchildren())
+        _nodes = []
+        for child in list(xml):
+            if child.tag == "comment":
+                # FIXME handle comment
+                continue
+            _nodes.append(child)
+        left_operand, op, right_operand = _nodes
         result["left_operand"] = self._parse_node(left_operand)[0]
         result["operator"] = self._text(op)
         result["right_operand"] = self._parse_node(right_operand)[0]
@@ -621,6 +631,9 @@ class CParser(BaseParser):
             # attributes
             elif res := self.call_expression(child):
                 result[child.tag] = res
+            elif res := self.comment(child):
+                # FIXME: handle comments
+                pass
             else:
                 if child.tag not in ["lparen", "rparen"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -658,6 +671,14 @@ class CParser(BaseParser):
         # 调整顺序
         res = list(self.flatten(result[::-1]))
         return {"array_size_list": res[1:], "array_name": res[0]}
+
+    def abstract_array_declarator(self, xml):
+        if xml.tag != "abstract_array_declarator":
+            return None
+        result = []
+        for child in list(xml):
+            result += self._parse_node(child, ["lbracket", "rbracket"])
+        return result
 
     def _preproc_comment(self, text):
         if text.find("#ifdef") > 0:
@@ -873,6 +894,9 @@ class CParser(BaseParser):
                 statement = res
             elif res := self.if_statement(child):
                 statement.append({child.tag: res})
+            elif res := self.comment(child):
+                # FIXME: handle comments
+                pass
             else:
                 if child.tag not in ["while"]:
                     raise ValueError(f"Unhandled node: {child.tag}")
@@ -1205,5 +1229,5 @@ class CParser(BaseParser):
         xml_root = self.generate_xml()
         result = []
         for child in xml_root.getchildren():
-            result += self._parse_node(child, ["semicolon"])
+            result += self._parse_node(child, ["semicolon", "lbrace", "rbrace"])
         return result

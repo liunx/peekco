@@ -107,6 +107,14 @@ def main():
         default=[],
         help="Directory to include in search (relative to the source directory). Only these directories will be searched.",
     )
+    # 添加覆盖选项
+    parser.add_argument(
+        "--no-overwrite",
+        action="store_false",
+        dest="overwrite",
+        default=True,
+        help="Do not overwrite existing output files.",
+    )
     args = parser.parse_args()
 
     # 验证不能同时使用include和exclude
@@ -132,23 +140,36 @@ def main():
     for file in files:
         rel_path = file.relative_to(finder.root_dir)
         print(rel_path)
-        
+
         # 创建目标文件路径
         target_file = target_root / rel_path
         target_file.parent.mkdir(parents=True, exist_ok=True)
-        
+
+        # 检查文件是否已存在且不覆盖
+        xml_file = Path(f"{target_file}.xml")
+        if not args.overwrite and xml_file.exists():
+            continue
+
         with open(file, "r", encoding="utf-8") as f:
             source_code = f.read()
             parser_instance = CParser()
             parser_instance.set_source_code(source_code)
-            
+
             # 保存解析结果到目标文件
-            data = parser_instance.parse()
+            try:
+                data = parser_instance.parse()
+            except Exception as e:
+                import traceback
+                print(f"[ERROR] Parsing failed for file: {file}")
+                print("[ERROR] Stack trace:")
+                traceback.print_exc()  # 打印完整的调用堆栈
+                parser_instance.show_syntax_tree(detailed=True, error_only=True)
+                break
             xml_root = build_xml(data)
             tree = etree.ElementTree(xml_root)
             flowchart = xml2_flowchart(tree.getroot(), is_root=True)
             tree.write(
-                f"{target_file}.xml",
+                f"{xml_file}",
                 pretty_print=True, 
                 encoding="utf-8", 
                 xml_declaration=True
