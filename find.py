@@ -32,18 +32,24 @@ class FileFinder:
     def _resolve_exclude_paths(self):
         """将相对路径转换为绝对路径，并验证是否在根目录下"""
         exclude_paths = []
+        exclude_files = []
+
         for p in self.excludes:
             try:
                 exclude_abs = (self.root_dir / p).resolve()
                 if not exclude_abs.is_relative_to(self.root_dir):
-                    print(
-                        f"[WARNING] Exclusion path '{p}' is outside the root directory. Skipping."
-                    )
+                    print(f"[WARNING] Exclusion path '{p}' is outside the root directory. Skipping.")
                     continue
-                exclude_paths.append(exclude_abs.as_posix())
+
+                if exclude_abs.is_file():
+                    exclude_files.append(exclude_abs.as_posix())
+                else:
+                    exclude_paths.append(exclude_abs.as_posix())
+
             except Exception as e:
                 print(f"[WARNING] Invalid exclusion path '{p}'. Skipping: {e}")
-        return exclude_paths
+
+        return exclude_paths, exclude_files
 
     def find_files(self, output_all=True):
         """
@@ -53,18 +59,19 @@ class FileFinder:
         :return: 符合条件的文件路径列表
         """
         matched_files = []
+        exclude_paths, exclude_files = self._resolve_exclude_paths()
 
         for dirpath, dirnames, filenames in os.walk(self.root_dir.as_posix()):
             dirpath_obj = Path(dirpath)
             dirpath_abs = dirpath_obj.as_posix()
 
             # 如果当前目录在排除路径中，跳过该目录及其子目录
-            if dirpath_abs in self._exclude_paths:
+            if dirpath_abs in exclude_paths:
                 dirnames[:] = []  # 清空待遍历的子目录列表
                 continue
 
             # 检查当前目录是否在排除路径的父目录下
-            for exclude in self._exclude_paths:
+            for exclude in exclude_paths:
                 if dirpath_abs.startswith(exclude):
                     dirnames[:] = []  # 跳过该目录及其子目录
                     break
@@ -72,12 +79,13 @@ class FileFinder:
                 # 遍历文件
                 for filename in filenames:
                     file_path = Path(dirpath) / filename
+                    if file_path.as_posix() in exclude_files:
+                        continue
+
                     if output_all:
                         matched_files.append(file_path)
                     else:
-                        if file_path.suffix.lower() in [
-                            ext.lower() for ext in self.extensions
-                        ]:
+                        if file_path.suffix.lower() in [ext.lower() for ext in self.extensions]:
                             matched_files.append(file_path)
         return matched_files
 
@@ -134,8 +142,16 @@ def main():
 
     # 如果有include参数，过滤文件列表
     if args.include:
-        include_paths = [Path(finder.root_dir / p).resolve() for p in args.include]
-        files = [f for f in files if any(str(f).startswith(str(p)) for p in include_paths)]
+        include_paths = []
+        include_files = []
+        for p in args.include:
+            include_abs = Path(finder.root_dir / p).resolve()
+            if include_abs.is_file():
+                include_files.append(include_abs.as_posix())
+            else:
+                include_paths.append(include_abs.as_posix())
+
+        files = [f for f in files if any(str(f).startswith(p) for p in include_paths) or f.as_posix() in include_files]
 
     for file in files:
         rel_path = file.relative_to(finder.root_dir)
