@@ -1,32 +1,14 @@
-from find import FileFinder
 import argparse
 from lxml import etree
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import threading
+import sqlite3
+from pl_parser.flowchart import xml2_flowchart
+from editor import show_flowchart1, show_flowchart2, show_raw
 
 
-def find_matching_files(source, ext=None, exclude=None):
-    """查找符合条件的文件"""
-    if ext is None:
-        ext = []
-    if exclude is None:
-        exclude = []
-    finder = FileFinder(root_dir=source, extensions=ext, excludes=exclude)
-    return finder.find_files(output_all=not ext)
-
-
-def parse_files_to_xml_map(files, source):
-    """解析文件并构建 XML 映射"""
-    xml_map = {}
-    for file in files:
-        rel_path = file.relative_to(FileFinder(root_dir=source).root_dir)
-        tree = etree.parse(file).getroot()
-        xml_map[rel_path] = tree
-    return xml_map
-
-
-class CodeParser:
+class CodeParser2:
     def __init__(self, xml_map):
         self.xml_map = xml_map
         self.tree_root = etree.Element("root")
@@ -77,7 +59,7 @@ class CodeParser:
             if res := child.xpath("./identifier"):
                 _name = res[0].text.strip()
                 self.mark_call(child)
-                self.build_callgraph(child, _name, level-1)
+                self.build_callgraph(child, _name, level - 1)
         return result
 
     def build_callgraph(self, parent, name, level=0, max_threads=None):
@@ -129,12 +111,60 @@ class CodeParser:
                 _name = res[0].text.strip()
                 self.mark_call(child)
                 if level > 1:  # 还有递归深度
-                    task_queue.append((child, _name, level-1))
+                    task_queue.append((child, _name, level - 1))
 
     def save_result(self, filename="tree_root.xml"):
         """保存结果树到文件"""
         tree = etree.ElementTree(self.tree_root)
         tree.write(filename, pretty_print=False)
+
+
+class CodeParser:
+    def __init__(self, source, db_file):
+        self.conn = sqlite3.connect(db_file)
+        self.source = source
+        self.tree_root = etree.Element("root")
+
+    def close(self):
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+
+    def __enter__(self):
+        return self
+
+    def query(self, name):
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT * FROM codedb WHERE name=?", (name,))
+        result = cursor.fetchall()
+        cursor.close()
+        return result
+
+    def __exit__(self):
+        self.conn.close()
+
+    def refer_to(self, name):
+        print("find objects of refer to ", name, "...")
+
+    def refered_by(self, name):
+        print("find objects of refered by ", name, "...")
+
+    def add_node(self, result):
+        fpath, xpath = result[4].split(":")
+        xml_file = f"{self.source}/{fpath}"
+        _tree = etree.parse(xml_file)
+        _node = _tree.xpath(xpath)[0]
+        self.tree_root.append(deepcopy(_node))
+
+    def find_def(self, name):
+        print("find definition of ", name, " ...")
+        result = self.query(name)
+        for res in result:
+            self.add_node(res)
+
+    def show(self):
+        flowchart = xml2_flowchart(self.tree_root, is_root=True)
+        show_flowchart2(flowchart)
 
 
 def main():
@@ -143,45 +173,64 @@ def main():
     )
     parser.add_argument("source", help="Source root directory to search in.")
     parser.add_argument(
-        "--ext",
-        action="append",
-        default=[],
-        help="File extension to filter (e.g., .py, .txt). Use this option multiple times for multiple extensions.",
-    )
-    parser.add_argument(
-        "--exclude",
-        action="append",
-        default=[],
-        help="Directory to exclude from search (relative to the source directory).",
-    )
-    parser.add_argument(
+        "-l",
         "--level",
         type=int,
         default=3,
         help="Define the nested depth for call graph generation. Default is 3.",
     )
     parser.add_argument(
-        "--func",
+        "-n",
+        "--name",
         type=str,
-        default="main",
-        help="Function name for build callgraph.",
+        required=True,
+        help="name of finding in the sqlite db.",
     )
     parser.add_argument(
+        "-t",
         "--threads",
         type=int,
         default=None,
         help="Maximum number of threads to use. Default is None (use system default).",
     )
+    parser.add_argument(
+        "--db",
+        type=str,
+        required=True,
+        help="SQLite database file to import code analysis data from.",
+    )
+    parser.add_argument(
+        "-r",
+        "--refer_to",
+        default=False,
+        action="store_true",
+        help="find objects of refer to.",
+    )
+    parser.add_argument(
+        "-R",
+        "--refered_by",
+        default=False,
+        action="store_true",
+        help="find objects of refered by.",
+    )
+    parser.add_argument(
+        "-d",
+        "--definition",
+        default=False,
+        action="store_true",
+        help="find definitions of target object.",
+    )
     args = parser.parse_args()
 
-    # 文件相关处理
-    files = find_matching_files(args.source, args.ext, args.exclude)
-    xml_map = parse_files_to_xml_map(files, args.source)
+    cparser = CodeParser(args.source, args.db)
+    if args.definition:
+        cparser.find_def(args.name)
+    elif args.refer_to:
+        cparser.refer_to(args.name)
+    elif args.refered_by:
+        cparser.refered_by(args.name)
 
-    code_parser = CodeParser(xml_map)
-    tree_root = code_parser.tree_root
-    code_parser.build_callgraph(tree_root, args.func, args.level, args.threads)
-    code_parser.save_result()
+    cparser.show()
 
 
 if __name__ == "__main__":
