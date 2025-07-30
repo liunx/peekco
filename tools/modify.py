@@ -123,6 +123,8 @@ def comment_gnu_attributes(code):
         '__fix_address',
         'INDIRECT_CALLABLE_SCOPE',
         '__no_sanitize_address',
+        '__page_aligned_bss',
+        '__no_kcsan',
     ]
     pattern = r'\b(' + '|'.join(attributes) + r')\b'
 

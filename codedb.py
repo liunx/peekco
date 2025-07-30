@@ -24,6 +24,7 @@ class CodeDB:
             "preproc_function_def": self.default,
             "preproc_call": self.default,
             "function_definition": self.function_definition,
+            "type_definition": self.type_definition,
             "declaration": self.declaration,
             "declarator": self.default,
             "init_declarator": self.init_declarator,
@@ -35,7 +36,12 @@ class CodeDB:
             "comment": self.default,
             "expression_statement": self.expression_statement,
             "struct_specifier": self.struct_specifier,
+            "enum_specifier": self.enum_specifier,
+            "union_specifier": self.union_specifier,
             "call_expression": self.call_expression,
+            "assignment_expression": self.assignment_expression,
+            "gnu_asm_expression": self.default,
+            "blank_type": self.default,
         }
 
     def _create_tables(self):
@@ -91,6 +97,11 @@ class CodeDB:
         """退出上下文时自动关闭连接"""
         self.conn.close()
 
+    def _exception_dump(self, tree):
+        traceback.print_exc()
+        print(etree.tostring(tree, pretty_print=True).decode("utf-8"))
+        sys.exit(1)
+
     def query_data(self):
         cursor = self.conn.cursor()
         cursor.execute("SELECT * FROM object_table")
@@ -112,7 +123,7 @@ class CodeDB:
             elif isinstance(res, tuple):
                 result.append(res)
             else:
-                raise ValueError(f"Unhandled node: {child.tag}")
+                self._exception_dump(child)
         cursor = self.conn.cursor()
         cursor.executemany(
             "INSERT INTO object_table (name, type, scope, location, refer_to, refered_by, in_preproc, remark) "
@@ -135,6 +146,7 @@ class CodeDB:
             elif isinstance(res, tuple):
                 result.append(res)
             else:
+                print(res)
                 raise ValueError(f"Unhandled node: {child.tag}")
         return result
 
@@ -184,6 +196,27 @@ class CodeDB:
             in_preproc=in_preproc,
         )
 
+    def type_definition(self, tree, rel_path, in_preproc=False):
+        if _node := tree.xpath("./type_identifier"):
+            name = _node[0].text.strip()
+        elif _node := tree.xpath("./declarator/type_identifier"):
+            name = _node[0].text.strip()
+        elif _node := tree.xpath("./function_declarator/parenthesized_declarator/type_identifier"):
+            name = _node[0].text.strip()
+        elif _node := tree.xpath("./function_declarator/parenthesized_declarator/declarator/type_identifier"):
+            name = _node[0].text.strip()
+        elif _node := tree.xpath("./declarator/function_declarator/parenthesized_declarator/declarator/type_identifier"):
+            name = _node[0].text.strip()
+        else:
+            raise ValueError
+        return self._sql_data(
+            tree,
+            name,
+            rel_path,
+            scope="global",
+            in_preproc=in_preproc,
+        )
+
     def function_declarator(self, tree, rel_path, in_preproc=False):
         return self._handle_node(list(tree)[0], rel_path, in_preproc)
 
@@ -199,15 +232,11 @@ class CodeDB:
         return tree.text.strip()
 
     def _handle_node(self, tree, rel_path, in_preproc=False, scope="local"):
-        if handler := self.handlers.get(tree.tag, None):
-            try:
-                return handler(tree, rel_path, in_preproc=in_preproc)
-            except Exception as e:
-                traceback.print_exc()
-                print(etree.tostring(tree, pretty_print=True).decode("utf-8"))
-                sys.exit(1)
-        else:
-            raise ValueError(f"Unknown node: {tree.tag}")
+        try:
+            handler = self.handlers.get(tree.tag)
+            return handler(tree, rel_path, in_preproc=in_preproc)
+        except Exception as e:
+            self._exception_dump(tree)
 
     def init_declarator(self, tree, rel_path, in_preproc=False):
         if _node := tree.xpath("./left_operand/identifier"):
@@ -225,8 +254,9 @@ class CodeDB:
         _node = tree.xpath("./declarator")[0]
         # skip comment
         for child in list(_node):
-            if child.tag != "comment":
-                return self._handle_node(child, rel_path, in_preproc)
+            if child.tag in ["comment", "type_qualifier"]:
+                continue
+            return self._handle_node(child, rel_path, in_preproc)
         raise ValueError
 
     def array_declarator(self, tree, rel_path, in_preproc=False):
@@ -256,6 +286,40 @@ class CodeDB:
         return result
 
     def struct_specifier(self, tree, rel_path, in_preproc=False):
+        # name
+        name = tree.xpath("./type_identifier")[0].text.strip()
+        return self._sql_data(
+            tree,
+            name,
+            rel_path,
+            scope="local",
+            in_preproc=in_preproc,
+        )
+
+    def enum_specifier(self, tree, rel_path, in_preproc=False):
+        # take care of anonymous enum
+        result = []
+        if name := tree.xpath("./type_identifier"):
+            result = self._sql_data(
+                tree,
+                name[0].text.strip(),
+                rel_path,
+                scope="local",
+                in_preproc=in_preproc,
+            )
+        else:
+            _nodes = tree.xpath("./enumerator")
+            for _node in _nodes:
+                result += self._sql_data(
+                    tree,
+                    _node.text.strip(),
+                    rel_path,
+                    scope="local",
+                    in_preproc=in_preproc,
+                )
+        return result
+
+    def union_specifier(self, tree, rel_path, in_preproc=False):
         # name
         name = tree.xpath("./type_identifier")[0].text.strip()
         return self._sql_data(
@@ -319,6 +383,10 @@ class CodeDB:
                 in_preproc=in_preproc,
             )
         return result
+
+    def assignment_expression(self, tree, rel_path, in_preproc=False, scope="local"):
+        _node = tree.xpath("./left_operand/*")[0]
+        return self._handle_node(_node, rel_path)
 
     def query_object_id(self, obj_name):
         cursor = self.conn.cursor()
@@ -432,10 +500,28 @@ class CodeDB:
                     )
         return result
 
+    def record_from_condition(self, tree, object_id, object_name, fpath):
+        _nodes = tree.xpath(".//if_statement/condition/identifier")
+        result = []
+        for _node in _nodes:
+            name = _node.text.strip()
+            if self.is_external_var(tree, name):
+                result += self._gen_sql_data(
+                    name,
+                    object_id,
+                    object_name,
+                    "condition",
+                    "local",
+                    fpath,
+                    self._get_path(_node),
+                )
+        return result
+
     def record_external_vars(self, tree, object_id, object_name, fpath):
         result = []
         result += self.record_from_argument_list(tree, object_id, object_name, fpath)
         result += self.record_from_assignment_expression(tree, object_id, object_name, fpath)
+        result += self.record_from_condition(tree, object_id, object_name, fpath)
         return result
 
     def record_external_calls(self, tree, object_id, object_name, fpath):
